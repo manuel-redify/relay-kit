@@ -3,3 +3,22 @@
 
 prd/
 .relay/
+
+# Node.js dependencies and generated test/build artifacts
+node_modules/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+
+# Package-manager diagnostic logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local environment and operating-system files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
