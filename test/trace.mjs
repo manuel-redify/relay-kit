@@ -1,0 +1,6 @@
+const requirements = [
+  'REQ-PKG-001..013','REQ-FMT-001..022','REQ-CFG-001..004','REQ-ALG-001..030',
+  'REQ-ALG-060..073','REQ-ALG-120..123','REQ-CLI-001..008','REQ-VAL-001..006',
+  'REQ-SEC-003..004','REQ-ERR-001..005','S-01','S-02','S-03','S-23'
+];
+console.log(requirements.map(x=>`${x} -> test/core.test.mjs`).join('\n'));

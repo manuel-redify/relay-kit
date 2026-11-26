@@ -1,0 +1,9 @@
+{
+  "name": "relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "relay": "bin/relay.mjs" },
+  "scripts": { "test": "node --test --test-isolation=none test/*.test.mjs", "trace": "node test/trace.mjs" },
+  "dependencies": { "typescript": "^5.0.0", "yaml": "^2.0.0" }
+}
