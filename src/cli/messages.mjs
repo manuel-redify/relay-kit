@@ -1,2 +1,14 @@
-export const usage='Uso: relay <init|validate|status|approve|next|schema|resume> [argomenti] [opzioni]';
+export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map> [argomenti] [opzioni]';
 export const errorText=(message)=>`Errore: ${message}`;
+export const mapUsage='Uso: relay map [--budget N] [--provider id] [--source cartella]\n     relay map show <parola>... [--budget N]\n     relay map impact <file>... [--depth N]';
+export const unknownProvider=(id,ids)=>`Provider sconosciuto: ${id}. Provider disponibili: ${ids.join(', ')}.`;
+export const mapMissing='Mappa assente: esegui prima `relay map`.';
+export const mapNoMatches='Nessun file corrisponde. Prova un\'altra parola chiave o un percorso.';
+export const mapNoImpact=(depth)=>`Nessun file importa questi file entro la profondità ${depth}.`;
+export const mapUnknownFile=(file)=>`Non trovato nella mappa: ${file}`;
+export const mapMissingQuery='Manca la parola chiave. Usa: relay map show <parola>... [--budget N]';
+export const mapMissingTarget='Manca il file. Usa: relay map impact <file>... [--depth N]';
+export const mapBadNumber=(name,value)=>`Valore non valido per ${name}: ${value}`;
+export const mapMissingValue=(name)=>`Manca il valore dell\'opzione ${name}.`;
+export const mapWritten=(o)=>`Mappa scritta in ${o.outDir}: provider ${o.provider}, ${o.codeFiles} file di codice, ${o.codeLines} righe, indice ${o.tokens} token (livello ${o.level}).`;
+export const mapOverBudget=(tokens,budget)=>`ATTENZIONE: l'indice supera il budget: ${tokens} token con un budget di ${budget}.`;
