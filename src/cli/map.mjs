@@ -69,6 +69,7 @@ async function runMap(root, config, opts) {
     modules: cards.size,
     stats: model.stats,
   };
+  if (opts.silent) return summary;
   if (opts.json) print(summary, true);
   else {
     print(M.mapWritten({ ...summary, outDir: summary.outDir, codeFiles: model.stats.codeFiles, codeLines: model.stats.codeLines, tokens: rendered.tokens, level: rendered.level }), false);

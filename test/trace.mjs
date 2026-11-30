@@ -7,5 +7,9 @@ const mapRequirements = [
   'REQ-MAP-001..004','REQ-MAP-010..014','REQ-MAP-020..028','REQ-MAP-030..032',
   'REQ-MAP-040..047','REQ-CLI-009','REQ-NFR-002','S-25'
 ];
+const planRequirements = [
+  'REQ-PLN-001..004','REQ-PLN-010..012','REQ-PLN-020..022','REQ-ALG-080..083','S-24'
+];
 console.log(requirements.map(x=>`${x} -> test/core.test.mjs`).join('\n'));
 console.log(mapRequirements.map(x=>`${x} -> test/m2-map.test.mjs`).join('\n'));
+console.log(planRequirements.map(x=>`${x} -> test/m3-plan.test.mjs`).join('\n'));

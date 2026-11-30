@@ -13,3 +13,19 @@
 - Il provider `generic` non rileva le rotte Next. La sezione 10.9 le richiede al provider `ts`.
 - La soglia del 50% di REQ-MAP-013 conta i file con estensione di linguaggio in `src/map/scan.mjs`. I file `.md`, `.json` e `.css` non contano.
 - Il provider `ts` legge solo le estensioni di REQ-MAP-022. Il provider `generic` marca come codice le estensioni delle famiglie di REQ-MAP-031.
+
+# Decisioni M3
+
+- Il modello viene sostituito prima della composizione: un `{{...}}` non presente nelle variabili del comando è un errore `USAGE` (REQ-PLN-010).
+- Le regole del progetto entrano nel prompt sotto il titolo `# Regole del progetto`, come li descrive `roles/planner.md`.
+- `PREVIOUS_MASTERPLAN` punta allo stesso file: all'aggiornamento relay riscrive solo `prd`, `title`, `sources`, `hash` e `status` e conserva `features`, così il planner legge la versione precedente (REQ-PLN-002).
+- `ACTIVE_FEATURES` è l'insieme degli slug non chiusi dei masterplan più le cartelle di `.relay/features/`; quando è vuoto vale `nessuno`, come gli altri valori mancanti.
+- `PRD_PATHS`, `ACTIVE_FEATURES` e `CLOUD_ONLY_PATTERNS` sono elenchi separati da virgola: nel modello compaiono accanto a un'etichetta su una riga sola.
+- `MASTERPLAN_ENTRY` vale `nessuna` e `BRIEF` vale `nessuno`, come indicato nella tabella REQ-PLN-012.
+- La modalità `print` non ha una sessione: relay stampa `relay validate` e `relay approve` nei passi successivi, mentre la validazione e il controllo REQ-PLN-002 partono solo dopo una sessione interattiva.
+- Il `PLAN.md` iniziale ha `acceptance: []`: il validatore lo segnala come `piano incompleto` finché il planner non lo completa.
+- `--prd` di `relay plan` sceglie il masterplan in cui cercare lo slug; il campo `prd` del `PLAN.md` è scritto solo quando la feature è in un masterplan `approved`.
+- Il `title` di un nuovo masterplan è lo stem del primo file del PRD; il `title` del `PLAN.md` iniziale viene dalla voce del masterplan, oppure è lo slug.
+- Un masterplan esistente che non è YAML valido è considerato assente e riscritto.
+- `relay map` è richiamato in silenzio: il riepilogo entra nel risultato di `--json` e l'errore è solo un avviso (REQ-PLN-001.6, REQ-PLN-003.4).
+- I messaggi dei comandi `plan-prd` e `plan` stanno in `src/cli/messages.mjs`, come gli altri.
