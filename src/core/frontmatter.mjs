@@ -10,8 +10,12 @@ export function parseFrontmatter(text, file = '<testo>') {
 export async function readFrontmatter(file) { return parseFrontmatter(await fs.readFile(file, 'utf8'), file); }
 export async function replaceField(file, field, value) {
   const text = await fs.readFile(file, 'utf8');
-  const line = `${field}: ${typeof value === 'string' ? value : YAML.stringify(value).trim()}`;
-  const re = new RegExp(`^${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:.*$`, 'm');
-  const next = re.test(text) ? text.replace(re, line) : text.replace(/^---\n/, `---\n${line}\n`);
+  // Un valore complesso (mappa o lista) va sulle righe successive, indentato.
+  const line = value !== null && typeof value === 'object'
+    ? `${field}:\n${YAML.stringify(value).trimEnd().split('\n').map((row) => `  ${row}`).join('\n')}`
+    : `${field}: ${typeof value === 'string' ? value : YAML.stringify(value).trim()}`;
+  // Il valore vecchio può essere multi-riga (un lease è una mappa): le righe indeterminate seguono il campo.
+  const re = new RegExp(`^${field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:.*(?:\\n[ \\t]+.*)*`, 'm');
+  const next = re.test(text) ? text.replace(re, () => line) : text.replace(/^---\n/, `---\n${line}\n`);
   await writeAtomic(file, next);
 }

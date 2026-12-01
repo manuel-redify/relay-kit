@@ -15,7 +15,9 @@ const CATALOG = {
 async function readState(file) { try { const state = JSON.parse(await fs.readFile(file, 'utf8')); return { keys: state.keys ?? state, history: state.history ?? [] }; } catch { return { keys: {}, history: [] }; } }
 function render(actions, history) { return ['# Azioni richieste', '', ...(actions.length ? actions.map((action) => `- ${action.text}${action.command ? `: \`${action.command}\`` : ''}`) : ['- Nessuna azione richiesta']), '', '## Ultime notifiche', '', ...(history.length ? history.map((item) => `- ${item.text}`) : ['- Nessuna notifica'])].join('\n') + '\n'; }
 export async function notify(root, event, data = {}, config = {}, actions = []) {
-  const [message, command] = CATALOG[event] ?? [event, ''];
+  const [catalogMessage, catalogCommand] = CATALOG[event] ?? [event, ''];
+  const message = data.message ?? catalogMessage;
+  const command = data.command ?? catalogCommand;
   const discriminator = data.slug ?? data.ref ?? data.count ?? '';
   const key = `${event}:${discriminator}`;
   const file = path.join(relayDir(root), 'notify-state.json');
@@ -23,7 +25,8 @@ export async function notify(root, event, data = {}, config = {}, actions = []) 
   if (data.active === false) { delete state.keys[event]; await writeAtomic(file, `${JSON.stringify(state, null, 2)}\n`); return false; }
   if (state.keys[event] === key) return false;
   state.keys[event] = key;
-  const suffix = discriminator ? ` ${discriminator}` : '';
+  // Il discriminante completa il comando solo quando il comando viene dal catalogo (REQ-NTF-005/006).
+  const suffix = discriminator && data.command === undefined ? ` ${discriminator}` : '';
   const text = `${message}. Esegui: ${command}${suffix}`.slice(0, 200);
   state.history = [...state.history, { event, key, text }].slice(-10);
   await writeAtomic(file, `${JSON.stringify(state, null, 2)}\n`);

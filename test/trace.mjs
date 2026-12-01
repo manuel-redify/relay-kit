@@ -10,6 +10,14 @@ const mapRequirements = [
 const planRequirements = [
   'REQ-PLN-001..004','REQ-PLN-010..012','REQ-PLN-020..022','REQ-ALG-080..083','S-24'
 ];
+const runRequirements = [
+  'REQ-RUN-001..005','REQ-RUN-010..012','REQ-RUN-020','REQ-RUN-030..034','REQ-RUN-040..046',
+  'REQ-GIT-001..003','REQ-GIT-010..011','REQ-GIT-020..021','REQ-GIT-030..031','REQ-GIT-040',
+  'REQ-GAT-001..003','REQ-ALG-060..063','REQ-ALG-090..091','REQ-ALG-094..095',
+  'REQ-STS-010..013','REQ-NTF-005..007','REQ-ERR-002..003',
+  'S-04','S-05','S-06','S-07','S-08','S-09','S-10','S-11'
+];
 console.log(requirements.map(x=>`${x} -> test/core.test.mjs`).join('\n'));
 console.log(mapRequirements.map(x=>`${x} -> test/m2-map.test.mjs`).join('\n'));
 console.log(planRequirements.map(x=>`${x} -> test/m3-plan.test.mjs`).join('\n'));
+console.log(runRequirements.map(x=>`${x} -> test/m4-run.test.mjs`).join('\n'));

@@ -29,3 +29,15 @@
 - Un masterplan esistente che non è YAML valido è considerato assente e riscritto.
 - `relay map` è richiamato in silenzio: il riepilogo entra nel risultato di `--json` e l'errore è solo un avviso (REQ-PLN-001.6, REQ-PLN-003.4).
 - I messaggi dei comandi `plan-prd` e `plan` stanno in `src/cli/messages.mjs`, come gli altri.
+
+# Decisioni M4
+
+- REQ-RUN-002.3 indica solo `<local.server.baseUrl>/health`, ma il server llama espone `/health` e `/models` alla radice: `checkServer` e `listModels` provano prima l'`baseUrl` e poi la radice quando l'`baseUrl` finisce per `/v1`.
+- Il merge conflittuale di REQ-RUN-041 annulla il merge, elimina worktree e branch del task e li ricrea dal branch della feature aggiornato: i commit del tentativo conflittuale si perdono, tradeoff scelto per non lasciare worktree in stati intermedi.
+- Su Windows le variabili d'ambiente arrivano con il nome originale (`Path`): il confronto con l'elenco chiuso di REQ-RUN-005 e il prefisso `NODE_*` sono senza maiuscole, altrimenti `PATH` non passa ai programmi figli.
+- `env.allow` è l'unico modo per far passare una variabile il cui nome contiene `KEY`, `TOKEN`, `SECRET`, `PASSWORD` o `CREDENTIAL`; `PATHEXT` non è aggiunto all'elenco: la shell Windows risolve `node` e `git` anche senza, come verificato a runtime.
+- Gli allarmi di REQ-RUN-045 e REQ-STS-040..043 sono rimandati a M7: `run` stampa il riepilogo ma non valuta ancora gli allarmi.
+- Il recupero dei lease scaduti (sezione 9.9) scrive solo la riga in `LOG.md`: non registra eventi in `runs.jsonl` e non conta come tentativo (REQ-ALG-063).
+- L'evento `attempt` si registra quando l'esito è definitivo (gate rosso, merge conflittuale, gate di integrazione rosso, merge riuscito): su interruzione o server non disponibile il tentativo non viene contato.
+- `integrationGate` restituisce `passed` (come `taskGates`): il ciclo controlla `gate.passed`; un controllo su `gate.ok`, proprietà inesistente, segnava sempre rosso il gate di integrazione.
+- Nei test `local.piCommand` punta a un `pi.cmd` finto che lancia lo script Node con `%*`: `runPi` costruisce la riga di comando con i flag verificati e la shell la passa intera allo script.

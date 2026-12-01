@@ -1,4 +1,4 @@
-export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan> [argomenti] [opzioni]';
+export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run> [argomenti] [opzioni]';
 export const errorText=(message)=>`Errore: ${message}`;
 export const mapUsage='Uso: relay map [--budget N] [--provider id] [--source cartella]\n     relay map show <parola>... [--budget N]\n     relay map impact <file>... [--depth N]';
 export const unknownProvider=(id,ids)=>`Provider sconosciuto: ${id}. Provider disponibili: ${ids.join(', ')}.`;
@@ -39,3 +39,15 @@ export const planBriefBoth='Usa --brief oppure --brief-file, non entrambi.';
 export const planFeatureRemoved=(slug)=>`La feature ${slug} è stata tolta dal masterplan dopo la sessione.`;
 export const planMasterUnreadable=(file,message)=>`Masterplan non leggibile dopo la sessione: ${file}: ${message}`;
 export const planApprove=(scope)=>`relay approve ${scope}`;
+export const runUsage='Uso: relay run [--feature <slug>] [--max-tasks N] [--watch] [--dry-run]';
+export const runQueueEmpty='Coda vuota';
+export const runServerDown=(command)=>`Server locale non raggiungibile. Avvialo con: ${command}`;
+export const runNoFeature=(slug)=>`Feature non trovata: ${slug}`;
+export const runBadMaxTasks=(value)=>`Valore non valido per --max-tasks: ${value}`;
+export const runSummary=(value)=>`Riepilogo: ${value.merged} task uniti, ${value.escalated} task escalate, ${value.attempts} tentativi, ${value.seconds}s`;
+export const runDryRun=(value)=>[
+  `Task scelto: ${value.ref}`,
+  `Worktree: ${value.worktree}`,
+  'Comandi che relay eseguirebbe:',
+  ...value.commands.map((command) => `- ${command}`),
+].join('\n');
