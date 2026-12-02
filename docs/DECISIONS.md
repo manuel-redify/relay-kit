@@ -59,3 +59,23 @@
 - Il prompt del reviewer viene scritto in `<integration>/.relay-task/review.md` e il messaggio è "Leggi il file .relay-task/review.md ed esegui le istruzioni": supera i limiti di lunghezza della riga di comando.
 - Quando i tentativi cloud di un task sono finiti (S-16), il comando porta il task a `escalate` con `needs_human`, elimina il worktree, notifica `needs_human` ed esce con il codice 4.
 - Nei test S-17 lo stato dei fix task viene imposto a mano (uno `approved`, l'altro `merged` con `needs_human`): così il task originale rientra in review senza attivare la promozione automatica di REQ-ALG-056.
+
+# Decisioni M6
+
+- Il codice 4 di `close`/`close-prd` è imposto con `process.exitCode`: il bin mappa solo le classi `USAGE`/`ENVIRONMENT`/`LOCK` su 2/5/6, gli altri comandi restituiscono il valore numerico.
+- Una fase errata (prepare senza `pronta_per_chiusura`, `--approve` senza `closing`, `--finish` senza `ready_to_merge`) lancia un `Error` semplice → codice 1; `--approve` e `--finish` insieme e lo slug mancante → `USAGE` (codice 2).
+- La preparazione è idempotente: con fase già `closing` o `ready_to_merge` termina con messaggio e codice 0 senza chiamare i modelli.
+- `STATE.json` mancante viene ricreato con `ensureFeatureState`; il worktree di integrazione mancante viene ricreato con `createFeatureBranch` (riuso del branch esistente).
+- Il verdetto finale (B.3) usa `verdict: approve|changes` e `severity: blocking|minor`; dopo l'unico retry una risposta non valida diventa un problema bloccante sintetico per ciascun gruppo di diff → codice 4.
+- La distillazione (B.4) accetta da 3 a 10 voci oppure la lista vuota; dopo due risposte non valide la lista resta vuota con avviso nel report e non blocca la chiusura; senza learnings il passo è saltato.
+- La quota durante la chiusura termina con codice 3 senza scrivere lo stato (`quotaStop`), come la review.
+- I fix task di tracciabilità e review finale prendono `test_cmd` da `config.gates.test` quando presente; i file seguono la catena: percorsi nell'uscita → file dei `testGlobs` → file dei task → `PLAN.md` (il frontmatter richiede `files` non vuoto).
+- Il `test_cmd` del fix `no-debug`/`no-secrets` è il comando di ricerca della piattaforma (`findstr` su win32, `grep` altrove), perché `test_cmd` ammette solo i prefissi di `security.testCmdPrefixes`.
+- Le fasi di chiusura usano `withLock(root, slug)` per le operazioni git e `withLock(root, 'state')` per la scrittura di `STATE.json`.
+- `featurePhase` deriva da `plan.status` più gli stati dei task: `closing`/`ready_to_merge` → `in_chiusura`, tutti `approved` → `pronta_per_chiusura`, altrimenti `in_esecuzione`.
+- Un passo che crea fix task riporta la feature in `executing`, notifica `close_fix_tasks` (messaggio più comando `relay run`) ed esce con codice 4: sono `relay run` a eseguirli.
+- `DOD-REPORT.md` e `MERGE-SUMMARY.md` stanno nella cartella della feature, la distillazione in `distill.json`: non sono file git.
+- `close` non esegue mai il merge (REQ-CLS-077): `--approve` stampa i tre comandi e `--finish` verifica `git merge-base --is-ancestor` prima di ripulire.
+- Il messaggio `closeFixTasks` non contiene il suffisso "Esegui:": lo aggiunge `notify` con il `command` passato (`relay run`).
+- Il `git add -A` di `--approve` precede `git.excludeTaskFolder`, così i prompt di `.relay-task/` non finiscono nel commit dei learnings.
+- Nei test M6 i fix task non vengono sottoposti a `validate()`: la regex del controllo `sezione obbligatoria vuota` (`/## Obiettivo\s*$/m`) segnala come vuota ogni intestazione seguita da riga vuota, cioè lo stile di `templates/task.md`. Difetto latente del validatore M1, non corretto in M6.

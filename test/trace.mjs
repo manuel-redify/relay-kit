@@ -22,8 +22,13 @@ const reviewRequirements = [
   'REQ-ALG-040..043','REQ-ALG-050..057','REQ-ALG-100..102','REQ-ALG-110..111',
   'REQ-FMT-020..022','S-12','S-13','S-14','S-15','S-16','S-17'
 ];
+const closeRequirements = [
+  'REQ-CLS-001..083','REQ-CPR-001..003','REQ-CLI-006','REQ-CLI-009',
+  'S-18','S-19','S-20','S-21'
+];
 console.log(requirements.map(x=>`${x} -> test/core.test.mjs`).join('\n'));
 console.log(mapRequirements.map(x=>`${x} -> test/m2-map.test.mjs`).join('\n'));
 console.log(planRequirements.map(x=>`${x} -> test/m3-plan.test.mjs`).join('\n'));
 console.log(runRequirements.map(x=>`${x} -> test/m4-run.test.mjs`).join('\n'));
 console.log(reviewRequirements.map(x=>`${x} -> test/m5-review.test.mjs`).join('\n'));
+console.log(closeRequirements.map(x=>`${x} -> test/m6-close.test.mjs`).join('\n'));

@@ -1,4 +1,4 @@
-export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run|review> [argomenti] [opzioni]';
+export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run|review|close|close-prd> [argomenti] [opzioni]';
 export const errorText=(message)=>`Errore: ${message}`;
 export const mapUsage='Uso: relay map [--budget N] [--provider id] [--source cartella]\n     relay map show <parola>... [--budget N]\n     relay map impact <file>... [--depth N]';
 export const unknownProvider=(id,ids)=>`Provider sconosciuto: ${id}. Provider disponibili: ${ids.join(', ')}.`;
@@ -59,3 +59,28 @@ export const reviewDryRun=(value)=>[
   ...value.batches.map((batch)=>`- ${batch.feature}: ${batch.tasks.join(', ')} (${batch.tokens} token)`),
 ].join('\n');
 export const reviewSummary=(value)=>`Riepilogo: ${value.cloud} task cloud, ${value.reviewed} task revisionati, ${value.approved} approvati, ${value.merged} uniti, ${value.attempts} tentativi, ${value.seconds}s`;
+export const closeUsage='Uso: relay close <slug> [--approve [--learnings all|none|<n,n,...>]] [--finish] [--dry-run]';
+export const closePrdUsage='Uso: relay close-prd <prd> [--dry-run]';
+export const closeMissingSlug='Argomento mancante. Usa: relay close <slug>';
+export const closeBothFlags='Le opzioni --approve e --finish non si combinano.';
+export const closeUnknownFeature=(slug)=>`Feature non trovata: ${slug}`;
+export const closeBadPhase=(slug,phase,expected)=>`La feature ${slug} non è in fase ${expected}: stato attuale ${phase||'sconosciuto'}.`;
+export const closePrepared=(slug)=>`Chiusura preparata per ${slug}. Prossimo passo: relay close ${slug} --approve`;
+export const closeFixTasks=(count)=>`Creati ${count} fix task: la feature torna in esecuzione`;
+export const closeConflict=(branch)=>`Conflitto con ${branch}: merge annullato. Risolvilo a mano e rilancia relay close.`;
+export const closeAlready=(slug,phase)=>`Chiusura di ${slug} già alla fase ${phase}.`;
+export const closeLearningsApplied=(slug,count)=>`Approvata ${slug}: ${count} learnings applicati. Ora esegui il merge:` ;
+export const closeMergeCommands=(baseBranch,slug)=>[
+  `git checkout ${baseBranch}`,
+  `git merge --no-ff feature/${slug}`,
+  `relay close ${slug} --finish`,
+].join('\n');
+export const closeMergeMissing='Il merge non risulta eseguito';
+export const closeDone=(slug)=>`Feature chiusa: ${slug}`;
+export const closeBadLearnings=(value)=>`Valore non valido per --learnings: ${value}. Usa all, none o una lista di indici.`;
+export const closeQuota='Quota cloud finita durante la chiusura.';
+export const closePrdMissing='Argomento mancante. Usa: relay close-prd <prd>';
+export const closePrdUnknown=(prd)=>`Masterplan non trovato: ${prd}`;
+export const closePrdNotReady=(open,folders)=>`PRD non chiudibile. Feature aperte: ${open.length?open.join(', '):'nessuna'}. Cartelle presenti: ${folders.length?folders.join(', '):'nessuna'}.`;
+export const closePrdDryRun=(files)=>['Cancellerei:',...files.map((file)=>`- ${file}`),'Poi riscriverei MASTERPLAN.md.'].join('\n');
+export const closePrdDone=(prd,count)=>`PRD chiuso: ${prd} (${count} feature chiuse)`;
