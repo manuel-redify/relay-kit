@@ -19,6 +19,7 @@ import { checkServer, listModels, startServer, stopServer, resolveModelId, write
 import { runPi } from '../integrations/pi.mjs';
 import { runGate, taskGates, integrationGate, appendGateLog } from '../integrations/gates.mjs';
 import { takeLease, recoverLeases } from './lease.mjs';
+import { applyFixImpact } from '../review/fix.mjs';
 import { mapCommand } from '../cli/map.mjs';
 import * as M from '../cli/messages.mjs';
 
@@ -27,13 +28,13 @@ const environment = (message) => Object.assign(new Error(message), { code: 'ENVI
 const padded = (id) => String(id).padStart(3, '0');
 const PI_HINT = '--mode json --no-session --no-extensions --no-skills --no-context-files --no-mcp';
 
-async function notifyRun(root, config, event, data = {}) {
+export async function notifyRun(root, config, event, data = {}) {
   const actions = config.notify?.includes('file') ? await currentActions(root, config) : [];
   return notify(root, event, data, config, actions);
 }
 
 // REQ-RUN-044: Ctrl+C ferma Pi e riporta il task indietro.
-function installInterrupt(holder) {
+export function installInterrupt(holder) {
   const handler = () => {
     holder.interrupted = true;
     if (holder.child) killTree(holder.child);
@@ -211,8 +212,28 @@ async function recordAttempt(ctx, outcome, failReason) {
   });
 }
 
+// REQ-RUN-020.1: branch della feature, worktree di integrazione e STATE.json.
+export async function ensureFeatureState(root, config, feature, ref) {
+  const dir = featureDir(root, feature.slug);
+  const created = await withLock(root, feature.slug, async () => {
+    const branch = await git.createFeatureBranch(root, config, feature.slug, feature.plan);
+    const value = {
+      baseBranch: branch.baseBranch,
+      baseCommit: branch.baseCommit,
+      featureBranch: branch.featureBranch,
+      startedAt: new Date().toISOString(),
+      phase: 'executing',
+      learningsApproved: false,
+    };
+    await writeAtomic(path.join(dir, 'STATE.json'), `${JSON.stringify(value, null, 2)}\n`);
+    return value;
+  });
+  await appendLog(path.join(dir, 'LOG.md'), ref, 'feature_branch', `Creato il branch ${created.featureBranch}`);
+  return created;
+}
+
 // REQ-RUN-040: commit, merge, gate di integrazione, stato merged e mappa.
-async function mergeSequence(ctx) {
+export async function mergeSequence(ctx) {
   const { root, config, task, feature, ref, taskFile, logDir, attempt, wt, state, summary } = ctx;
   const integrationDir = path.join(git.worktreeRoot(root, config), feature.slug, '_feature');
   return withLock(root, feature.slug, async () => {
@@ -234,6 +255,11 @@ async function mergeSequence(ctx) {
     });
     await appendLog(path.join(featureDir(root, feature.slug), 'LOG.md'), ref, 'merged', `Commit di merge ${String(merge.commit).slice(0, 7)}`);
     summary.merged += 1;
+    // REQ-ALG-040..043: il merge di un fix task avvia l'analisi di impatto.
+    if (task.kind === 'fix') {
+      try { await applyFixImpact(root, config, feature.slug, task); }
+      catch (error) { console.error(`[relay] Avviso: ${M.planMapFailed(error.message)}`); }
+    }
     await git.removeTaskWorktree(root, config, feature.slug, padded(task.id));
     try { await mapCommand(root, config, undefined, [], { silent: true, source: integrationDir }); }
     catch (error) { console.error(`[relay] Avviso: ${M.planMapFailed(error.message)}`); }
@@ -281,22 +307,7 @@ async function executeTask(ctx) {
   };
 
   // REQ-RUN-020.1: branch della feature, worktree di integrazione e STATE.json.
-  if (!featureState) {
-    featureState = await withLock(root, feature.slug, async () => {
-      const created = await git.createFeatureBranch(root, config, feature.slug, feature.plan);
-      const value = {
-        baseBranch: created.baseBranch,
-        baseCommit: created.baseCommit,
-        featureBranch: created.featureBranch,
-        startedAt: new Date().toISOString(),
-        phase: 'executing',
-        learningsApproved: false,
-      };
-      await writeAtomic(path.join(dir, 'STATE.json'), `${JSON.stringify(value, null, 2)}\n`);
-      return value;
-    });
-    await appendLog(path.join(dir, 'LOG.md'), ref, 'feature_branch', `Creato il branch ${featureState.featureBranch}`);
-  }
+  if (!featureState) featureState = await ensureFeatureState(root, config, feature, ref);
   const featureBranch = featureState.featureBranch;
 
   // REQ-RUN-020.2: lease e stato running.

@@ -1,0 +1,756 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { reviewCommand } from '../src/cli/review.mjs';
+import { runCommand } from '../src/runner/run.mjs';
+import { main } from '../src/cli/router.mjs';
+import { DEFAULTS } from '../src/core/config.mjs';
+import { replaceField, parseFrontmatter } from '../src/core/frontmatter.mjs';
+import { extractJson, parseVerdict } from '../src/review/verdict.mjs';
+import { quotaHit, modelPool } from '../src/integrations/opencode.mjs';
+import { buildBatches } from '../src/review/batch.mjs';
+import { globToRegExp, fixExecutor, fileDiff, isTestFile } from '../src/review/fix.mjs';
+
+const exec = promisify(execFile);
+const roots = [];
+
+after(async () => {
+  for (const dir of roots) await fs.rm(dir, { recursive: true, force: true });
+});
+
+async function tempDir(name) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), `relay-m5-${name}-`));
+  roots.push(dir);
+  return dir;
+}
+
+async function gitOut(cwd, args) {
+  const { stdout } = await exec('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+  return stdout;
+}
+
+async function write(root, rel, content) {
+  const file = path.join(root, rel);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, content, 'utf8');
+}
+
+const CHECK = "import fs from 'node:fs';\nprocess.exit(fs.existsSync('ok.txt') ? 0 : 1);\n";
+const IGATE = "import fs from 'node:fs';\nprocess.exit(fs.existsSync('broken.txt') ? 1 : 0);\n";
+const FAIL = 'process.exit(1);\n';
+
+// OpenCode finto: `--version`, poi developer (lavoro) o reviewer (verdetto) in
+// base al messaggio. FAKE_OC sceglie il comportamento.
+const FAKE_OC = `import fs from 'node:fs';
+import path from 'node:path';
+const args = process.argv.slice(2);
+if (args.indexOf('--version') >= 0) { console.log('opencode 0.0.0-fake'); process.exit(0); }
+const message = args.length ? args[args.length - 1] : '';
+const cwd = process.cwd();
+const scenario = process.env.FAKE_OC || 'ok';
+const isRetry = message.indexOf('Rispondi solo con JSON') >= 0;
+const isReviewer = message.indexOf('review.md') >= 0 || isRetry;
+const modelIndex = args.indexOf('-m');
+const record = { scenario: scenario, mode: isReviewer ? 'reviewer' : 'developer', cwd: cwd, model: modelIndex >= 0 ? args[modelIndex + 1] : null };
+if (!isReviewer) {
+  let prompt = '';
+  try { prompt = fs.readFileSync(path.join(cwd, '.relay-task', 'prompt.md'), 'utf8'); } catch {}
+  record.hasResume = prompt.indexOf('# Ripresa') >= 0;
+}
+if (process.env.FAKE_OC_LOG) fs.appendFileSync(process.env.FAKE_OC_LOG, JSON.stringify(record) + '\\n');
+if (!isReviewer) {
+  if (scenario === 'quota') {
+    fs.writeFileSync(path.join(cwd, 'partial.txt'), 'lavoro parziale\\n');
+    console.log('429 Too Many Requests: quota exceeded for this model');
+    process.exit(1);
+  }
+  if (scenario === 'fail') {
+    console.log('errore simulato del programma cloud');
+    process.exit(1);
+  }
+  fs.writeFileSync(path.join(cwd, 'ok.txt'), 'fatto');
+  console.log('lavoro completato');
+  process.exit(0);
+}
+if (scenario === 'invalid') {
+  console.log('Mi dispiace, non posso produrre il JSON richiesto.');
+  process.exit(0);
+}
+if (scenario === 'modify') {
+  fs.writeFileSync(path.join(cwd, 'reviewer-scratch.txt'), 'modifica del reviewer');
+}
+let prompt = '';
+try { prompt = fs.readFileSync(path.join(cwd, '.relay-task', 'review.md'), 'utf8'); } catch {}
+const refs = [];
+const pattern = /^## Riferimento: (.+)$/gm;
+let match;
+while ((match = pattern.exec(prompt)) !== null) refs.push(match[1].trim());
+const kind = scenario.split(':')[0];
+const colon = scenario.indexOf(':');
+const only = colon >= 0 ? scenario.slice(colon + 1) : null;
+const tasks = refs.map(function (ref) {
+  const target = !only || only === ref;
+  if (kind === 'changes' && target) {
+    return { ref: ref, verdict: 'changes', impacted: [2], learnings: ['nota di review'], issues: [
+      { severity: 'blocking', file: 'ok.txt', problem: 'Mancano i controlli sul caso vuoto', fix: 'Aggiungi un controllo sul caso vuoto' },
+      { severity: 'blocking', file: 'ok.txt', problem: 'Il messaggio di errore non e dettagliato', fix: 'Migliora il messaggio di errore' },
+      { severity: 'minor', file: 'ok.txt', problem: 'Nome poco esplicito', fix: 'Rinomina la variabile' }
+    ] };
+  }
+  if (kind === 'minor') {
+    return { ref: ref, verdict: 'changes', learnings: [], issues: [
+      { severity: 'minor', file: 'ok.txt', problem: 'Nome poco esplicito', fix: 'Rinomina la variabile' }
+    ] };
+  }
+  return { ref: ref, verdict: 'approve', issues: [], learnings: ['approvato senza riserve'] };
+});
+const fence = String.fromCharCode(96).repeat(3);
+console.log(fence + 'json');
+console.log(JSON.stringify({ tasks: tasks }, null, 2));
+console.log(fence);
+process.exit(0);
+`;
+
+const FAKE_PI = `import fs from 'node:fs';
+import path from 'node:path';
+const args = process.argv.slice(2);
+const index = args.indexOf('--append-system-prompt');
+const promptFile = index >= 0 ? args[index + 1] : null;
+const prompt = promptFile ? fs.readFileSync(promptFile, 'utf8') : '';
+if (prompt.includes('{{')) { console.error('segnaposto non sostituito'); process.exit(3); }
+const cwd = process.cwd();
+const scenario = process.env.FAKE_SCENARIO || 'ok';
+if (scenario === 'ok') fs.writeFileSync(path.join(cwd, 'ok.txt'), 'fatto');
+console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', usage: { input: 11, output: 6, cacheRead: 2 } } }));
+console.log(JSON.stringify({ type: 'turn_end' }));
+process.exit(0);
+`;
+
+async function project(name) {
+  const root = await tempDir(name);
+  const wtRoot = path.join(path.dirname(root), '.relay-worktrees', path.basename(root));
+  roots.push(wtRoot);
+  await gitOut(root, ['init', '-b', 'main']);
+  await gitOut(root, ['config', 'user.name', 'test']);
+  await gitOut(root, ['config', 'user.email', 'test@localhost']);
+  await write(root, 'check.mjs', CHECK);
+  await write(root, 'igate.mjs', IGATE);
+  await write(root, 'fail.mjs', FAIL);
+  await write(root, 'shared.txt', 'base\n');
+  for (const dir of ['features', 'locks', 'masterplans', 'stats']) await fs.mkdir(path.join(root, '.relay', dir), { recursive: true });
+  await gitOut(root, ['add', '-A']);
+  await gitOut(root, ['commit', '-m', 'base']);
+  return { root, wtRoot };
+}
+
+async function fakeOpencode(root) {
+  await write(root, 'fake-opencode.mjs', FAKE_OC);
+  const cmd = path.join(root, 'bin', 'opencode.cmd');
+  await fs.mkdir(path.dirname(cmd), { recursive: true });
+  await fs.writeFile(cmd, `@"${process.execPath}" "${path.join(root, 'fake-opencode.mjs')}" %*\r\n`, 'utf8');
+  return cmd;
+}
+
+async function fakePi(root) {
+  await write(root, 'fake-pi.mjs', FAKE_PI);
+  const cmd = path.join(root, 'bin', 'pi.cmd');
+  await fs.mkdir(path.dirname(cmd), { recursive: true });
+  await fs.writeFile(cmd, `@"${process.execPath}" "${path.join(root, 'fake-pi.mjs')}" %*\r\n`, 'utf8');
+  return cmd;
+}
+
+function fakeConfig(root) {
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  config.env.allow = ['FAKE_OC', 'FAKE_OC_LOG', 'FAKE_SCENARIO'];
+  config.local.piCommand = path.join(root, 'bin', 'pi.cmd');
+  config.local.modelId = 'fake-model';
+  config.gates.test = 'node igate.mjs';
+  config.cloud.opencodeCommand = path.join(root, 'bin', 'opencode.cmd');
+  return config;
+}
+
+function ocEnv(root, scenario) {
+  process.env.FAKE_OC = scenario;
+  process.env.FAKE_OC_LOG = path.join(root, 'oc.log');
+}
+
+function clearOc() {
+  delete process.env.FAKE_OC;
+  delete process.env.FAKE_OC_LOG;
+  delete process.env.FAKE_SCENARIO;
+}
+
+function startFakeServer() {
+  const server = http.createServer((req, res) => {
+    if (req.url === '/health' || req.url === '/v1/health') { res.writeHead(200); res.end('{}'); return; }
+    if (req.url === '/models' || req.url === '/v1/models') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ data: [{ id: 'fake-model' }] })); return; }
+    res.writeHead(404); res.end();
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      resolve({ baseUrl: `http://127.0.0.1:${port}/v1`, close: () => new Promise((done) => server.close(done)) });
+    });
+  });
+}
+
+function capture() {
+  const out = [];
+  const err = [];
+  const log = console.log;
+  const error = console.error;
+  console.log = (...args) => out.push(args.join(' '));
+  console.error = (...args) => err.push(args.join(' '));
+  return { out, err, restore() { console.log = log; console.error = error; } };
+}
+
+async function jsonReview(root, config, opts = {}) {
+  const box = capture();
+  const previousExit = process.exitCode;
+  process.exitCode = undefined;
+  try {
+    const summary = await reviewCommand(root, config, { json: true, ...opts });
+    return { result: JSON.parse(box.out.join('\n')), summary, out: box.out.join('\n'), err: box.err.join('\n'), exitCode: process.exitCode };
+  } finally {
+    box.restore();
+    process.exitCode = previousExit;
+  }
+}
+
+async function jsonRun(root, config, opts = {}) {
+  const box = capture();
+  const previousExit = process.exitCode;
+  process.exitCode = undefined;
+  try {
+    const summary = await runCommand(root, config, { json: true, ...opts });
+    return { result: JSON.parse(box.out.join('\n')), summary, exitCode: process.exitCode };
+  } finally {
+    box.restore();
+    process.exitCode = previousExit;
+  }
+}
+
+async function events(root) {
+  try {
+    const text = await fs.readFile(path.join(root, '.relay', 'stats', 'runs.jsonl'), 'utf8');
+    return text.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+async function ocLog(root) {
+  try {
+    const text = await fs.readFile(path.join(root, 'oc.log'), 'utf8');
+    return text.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+async function readTask(root, slug, name) {
+  return parseFrontmatter(await fs.readFile(path.join(root, '.relay', 'features', slug, 'tasks', name), 'utf8')).data;
+}
+
+function planText(slug) {
+  return [
+    '---',
+    `feature: ${slug}`,
+    'title: "Carrello"',
+    'status: approved',
+    'priority: normal',
+    'acceptance:',
+    '  - id: AC-1',
+    '    text: Criterio',
+    '    verify: auto',
+    '---',
+    '',
+    '## Obiettivo',
+    '',
+    'Completare il piano.',
+    '',
+  ].join('\n');
+}
+
+function taskText(slug, t) {
+  const lines = ['---', `id: ${t.id}`, `feature: ${slug}`, `title: "${t.title}"`, `status: ${t.status ?? 'todo'}`, `executor: ${t.executor ?? 'local'}`, `test_cmd: ${t.test_cmd ?? 'node check.mjs'}`];
+  if (t.files) lines.push(`files: [${t.files.join(', ')}]`);
+  if (t.kind) lines.push(`kind: ${t.kind}`);
+  lines.push('---', '', '## Obiettivo', '', `${t.title}.`, '');
+  if (t.scoperte) lines.push('## Scoperte', '', 'Nota trovata durante lo sviluppo.', '');
+  return lines.join('\n');
+}
+
+async function feature(root, slug, tasks) {
+  await write(root, `.relay/features/${slug}/PLAN.md`, planText(slug));
+  for (const t of tasks) await write(root, `.relay/features/${slug}/tasks/${t.file}`, taskText(slug, t));
+}
+
+test('REQ-FMT-020/021: estrazione e validazione del verdetto', () => {
+  const fenced = 'Ecco la risposta:\n```json\n{"tasks":[{"ref":"cart/001","verdict":"approve","issues":[]}]}\n```\nfine';
+  assert.equal(extractJson(fenced), '{"tasks":[{"ref":"cart/001","verdict":"approve","issues":[]}]}');
+  assert.equal(extractJson('prefix {"tasks": []} suffix'), '{"tasks": []}');
+  assert.equal(extractJson('nessun json qui'), null);
+  const tricky = 'x {"tasks":[{"ref":"a{b}","verdict":"approve","issues":[]}]} y';
+  assert.equal(extractJson(tricky), '{"tasks":[{"ref":"a{b}","verdict":"approve","issues":[]}]}', 'parentesi dentro le stringhe');
+  assert.equal(parseVerdict(fenced).ok, true);
+  assert.equal(parseVerdict('{"tasks":[{"ref":"cart/001","verdict":"changes","issues":[]}]}').ok, false, 'changes senza problemi');
+  assert.equal(parseVerdict('{"tasks":[{"ref":"cart/001","verdict":"si","issues":[]}]}').ok, false, 'verdetto non valido');
+  assert.equal(parseVerdict('{"tasks":[{"ref":"cart/001","verdict":"approve","issues":[{"severity":"alto"}]}]}').ok, false, 'severity non valida');
+  assert.equal(parseVerdict('non json').ok, false);
+  assert.equal(parseVerdict('{"tasks":[]}').ok, false, 'tasks vuoto');
+});
+
+test('REQ-ALG-100/101: errore di quota e pool di modelli', () => {
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  assert.equal(quotaHit('Error: 429 Too Many Requests', 1, config), true);
+  assert.equal(quotaHit('rate limit exceeded', 0, config), true);
+  assert.equal(quotaHit('QUOTA exceeded', 0, config), true, 'senza distinzione tra maiuscole');
+  assert.equal(quotaHit('qualcosaltro', 429, config), true, 'anche il codice di uscita');
+  assert.equal(quotaHit('tutto ok', 0, config), false);
+  assert.equal(quotaHit('tutto ok', 1, config), false);
+  assert.deepEqual(modelPool(config, 'dev-model'), ['dev-model']);
+  config.cloud.providerPool = ['altro', 'dev-model'];
+  assert.deepEqual(modelPool(config, 'dev-model'), ['dev-model', 'altro'], 'senza duplicati');
+  assert.deepEqual(modelPool(config, null), [null, 'altro', 'dev-model']);
+});
+
+test('REQ-REV-021: batch per numero di task e per token', () => {
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  const tasks = [
+    { ref: 'cart/001', feature: 'cart', id: 1 },
+    { ref: 'cart/002', feature: 'cart', id: 2 },
+    { ref: 'cart/003', feature: 'cart', id: 3 },
+  ];
+  const small = new Map([['cart/001', 'diff corto'], ['cart/002', 'diff corto'], ['cart/003', 'diff corto']]);
+  config.review.batchMaxTasks = 2;
+  assert.deepEqual(buildBatches(tasks, small, config).map((batch) => batch.tasks.length), [2, 1], 'limite di task');
+  config.review.batchMaxTasks = 5;
+  config.review.batchMaxDiffTokens = 5;
+  assert.deepEqual(buildBatches(tasks, small, config).map((batch) => batch.tasks.length), [1, 1, 1], 'limite di token');
+  const big = new Map([['cart/001', 'x'.repeat(40)], ['cart/002', 'y'], ['cart/003', 'y']]);
+  config.review.batchMaxDiffTokens = 10;
+  const batches = buildBatches(tasks, big, config);
+  assert.deepEqual(batches.map((batch) => batch.tasks.map((task) => task.ref)), [['cart/001'], ['cart/002', 'cart/003']], 'diff più grande del limite occupa un batch da solo');
+});
+
+test('REQ-ALG-052/053: glob, esecutore del fix e diff di un file', () => {
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  assert.ok(globToRegExp('**/*.test.{ts,js}').test('src/a/b.test.ts'));
+  assert.ok(globToRegExp('tests/**').test('tests/x/y.js'));
+  assert.ok(!globToRegExp('**/*.test.ts').test('src/spec.ts'));
+  assert.equal(fixExecutor(['src/a.ts'], 'normal', config), 'local');
+  assert.equal(fixExecutor(['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'], 'normal', config), 'cloud', 'oltre maxFilesLocalTask');
+  assert.equal(fixExecutor(['src/a.ts'], 'high', config), 'cloud', 'rischio non normal');
+  assert.equal(fixExecutor(['package.json'], 'normal', config), 'cloud', 'cloudOnlyPatterns');
+  assert.ok(isTestFile('src/x.test.ts', config));
+  assert.ok(isTestFile('tests/check.js', config));
+  assert.ok(!isTestFile('src/x.ts', config));
+  const diff = [
+    'diff --git a/ok.txt b/ok.txt',
+    'index 111..222 100644',
+    '--- a/ok.txt',
+    '+++ b/ok.txt',
+    '@@ -1 +1 @@',
+    '-vecchio',
+    '+nuovo',
+    'diff --git a/altro.txt b/altro.txt',
+    '--- a/altro.txt',
+    '+++ b/altro.txt',
+    '@@ -1 +1 @@',
+    '-x',
+    '+y',
+  ].join('\n');
+  const single = fileDiff(diff, 'ok.txt');
+  assert.ok(single.includes('+nuovo'));
+  assert.ok(!single.includes('altro.txt'));
+  assert.equal(fileDiff(diff, 'mancante.txt'), '');
+});
+
+test('S-12: review con verdetto approve', async () => {
+  ocEnv(process.cwd(), 'approve');
+  const { root, wtRoot } = await project('s12');
+  clearOc();
+  ocEnv(root, 'approve');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Aggiungi totale', executor: 'cloud', files: ['ok.txt'], scoperte: true }]);
+    const config = fakeConfig(root);
+    config.cloud.models.developer = 'dev-model';
+    const { result, exitCode } = await jsonReview(root, config);
+    assert.equal(result.cloud, 1);
+    assert.equal(result.approved, 1);
+    assert.equal(exitCode ?? 0, 0);
+    const data = await readTask(root, 'cart', '001.md');
+    assert.equal(data.status, 'approved');
+    const list = await events(root);
+    const attempts = list.filter((event) => event.event === 'attempt');
+    assert.equal(attempts.length, 1);
+    assert.equal(attempts[0].executor, 'cloud');
+    assert.equal(attempts[0].passed, true);
+    assert.equal(list.filter((event) => event.event === 'merge').length, 1);
+    const verdicts = list.filter((event) => event.event === 'review_verdict');
+    assert.equal(verdicts.length, 1);
+    assert.equal(verdicts[0].verdict, 'approve');
+    const learnings = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'learnings.jsonl'), 'utf8');
+    assert.match(learnings, /"source":"review"/, 'REQ-REV-027');
+    const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
+    assert.ok(state.keys.feature_ready_to_close, 'REQ-REV-029');
+    const entries = await ocLog(root);
+    const developer = entries.find((entry) => entry.mode === 'developer');
+    assert.equal(developer.model, 'dev-model', 'REQ-REV-011.3');
+    const reviewer = entries.find((entry) => entry.mode === 'reviewer');
+    assert.equal(reviewer.model, 'dev-model', 'REQ-REV-024: fallback sul developer');
+    const prompt = await fs.readFile(path.join(wtRoot, 'cart', '_feature', '.relay-task', 'review.md'), 'utf8');
+    assert.match(prompt, /## Riferimento: cart\/001/);
+    assert.match(prompt, /### Diff/);
+    assert.match(prompt, /### Esito dei gate/);
+    assert.ok(!prompt.includes('## Scoperte'), 'REQ-REV-023: Scoperte escluse');
+  } finally {
+    clearOc();
+  }
+});
+
+test('S-13: review con changes, fix task e impatto con test verde', async () => {
+  const { root } = await project('s13g');
+  ocEnv(root, 'changes:cart/001');
+  await fakeOpencode(root);
+  await fakePi(root);
+  const live = await startFakeServer();
+  process.env.FAKE_SCENARIO = 'ok';
+  try {
+    await feature(root, 'cart', [
+      { file: '001.md', id: 1, title: 'Aggiungi totale', executor: 'cloud', files: ['ok.txt'] },
+      { file: '002.md', id: 2, title: 'Mostra riepilogo', status: 'merged', files: ['ok.txt'] },
+    ]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const first = await jsonReview(root, config);
+    assert.equal(first.result.cloud, 1);
+    assert.equal(first.result.approved, 1, 'solo cart/002 approvato');
+    const fix = await readTask(root, 'cart', '003-fix-001.md');
+    assert.equal(fix.kind, 'fix');
+    assert.equal(fix.status, 'todo');
+    assert.equal(fix.executor, 'local');
+    assert.equal(fix.priority, 'high');
+    assert.equal(fix.source, 'review');
+    assert.equal(String(fix.origin), '1');
+    assert.deepEqual(fix.files, ['ok.txt']);
+    assert.equal(String(fix.test_cmd), 'node check.mjs');
+    assert.deepEqual(fix.impacted, ['2']);
+    const firstFix = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'tasks', '003-fix-001.md'), 'utf8');
+    for (const section of ['## Obiettivo', '## Contesto', '## Accettazione', '## Fuori scope']) {
+      assert.ok(firstFix.includes(section), `sezione ${section}`);
+    }
+    // Gli altri problemi (l unico minore) finiscono nell'ultimo fix task.
+    const lastFix = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'tasks', '004-fix-001.md'), 'utf8');
+    assert.ok(lastFix.includes('## Altri problemi'), 'sezione ## Altri problemi nell ultimo fix');
+    const origin = await readTask(root, 'cart', '001.md');
+    assert.equal(origin.status, 'merged', 'REQ-ALG-055: resta merged');
+    assert.equal(origin.review_rounds, 1);
+    assert.equal((await readTask(root, 'cart', '002.md')).status, 'approved');
+    assert.equal((await readTask(root, 'cart', '004-fix-001.md')).status, 'todo');
+
+    const second = await jsonRun(root, config, { maxTasks: 1 });
+    assert.equal(second.result.merged, 1);
+    assert.equal((await readTask(root, 'cart', '003-fix-001.md')).status, 'merged');
+    assert.equal((await readTask(root, 'cart', '002.md')).status, 'approved', 'REQ-ALG-043: test verde, stato ripristinato');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/002 \| needs_update \|/, 'REQ-ALG-042');
+    assert.match(log, /\| cart\/002 \| restored \|/, 'REQ-ALG-043');
+    const list = await events(root);
+    assert.ok(list.some((event) => event.event === 'needs_update' && event.task === 'cart/002'));
+  } finally {
+    clearOc();
+    await live.close();
+  }
+});
+
+test('S-13: impatto con test rosso lascia needs_update', async () => {
+  const { root } = await project('s13r');
+  ocEnv(root, 'changes:cart/001');
+  await fakeOpencode(root);
+  await fakePi(root);
+  const live = await startFakeServer();
+  process.env.FAKE_SCENARIO = 'ok';
+  try {
+    await feature(root, 'cart', [
+      { file: '001.md', id: 1, title: 'Aggiungi totale', executor: 'cloud', files: ['ok.txt'] },
+      { file: '002.md', id: 2, title: 'Mostra riepilogo', status: 'merged', files: ['ok.txt'], test_cmd: 'node fail.mjs' },
+    ]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    await jsonReview(root, config);
+    await jsonRun(root, config, { maxTasks: 1 });
+    const impacted = await readTask(root, 'cart', '002.md');
+    assert.equal(impacted.status, 'needs_update', 'REQ-ALG-043: test rosso, stato non ripristinato');
+    assert.equal(impacted.restore_status, 'approved');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/002 \| impact_test_failed \|/);
+    assert.ok(!log.includes('| cart/002 | restored |'));
+  } finally {
+    clearOc();
+    await live.close();
+  }
+});
+
+test('S-14: JSON non valido due volte', async () => {
+  const { root } = await project('s14');
+  ocEnv(root, 'invalid');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Senza verdetto', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const { result, exitCode } = await jsonReview(root, config);
+    assert.equal(result.parseErrors, 1);
+    assert.equal(exitCode ?? 0, 0);
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'merged', 'REQ-FMT-022: stato invariato');
+    const list = await events(root);
+    assert.ok(list.some((event) => event.event === 'review_parse_error'), 'evento registrato');
+    const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
+    assert.ok(state.keys.review_parse_error, 'notifica inviata');
+    const reviewerRuns = (await ocLog(root)).filter((entry) => entry.mode === 'reviewer');
+    assert.equal(reviewerRuns.length, 2, 'REQ-FMT-021: una sola richiesta di correzione');
+  } finally {
+    clearOc();
+  }
+});
+
+test('S-15: quota finita, stato paused e ripresa', async () => {
+  const { root, wtRoot } = await project('s15');
+  ocEnv(root, 'quota');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Lavoro lungo', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const first = await jsonReview(root, config);
+    assert.equal(first.exitCode, 3, 'REQ-ALG-110.7');
+    assert.equal(first.result.quota, true);
+    assert.equal(first.result.reviewed, 0, 'la review non parte');
+    const paused = await readTask(root, 'cart', '001.md');
+    assert.equal(paused.status, 'paused');
+    assert.equal(paused.quota_interruptions, 1);
+    assert.equal(paused.lease ?? null, null);
+    const resume = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'logs', '001', 'resume.md'), 'utf8');
+    assert.match(resume, /partial\.txt/, 'REQ-ALG-110.3: file toccati');
+    assert.match(resume, /429/, 'REQ-ALG-110.3: coda dell ultimo output');
+    const list = await events(root);
+    assert.ok(list.some((event) => event.event === 'quota_interruption'), 'REQ-ALG-110.5');
+    const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
+    assert.ok(state.keys.quota_exhausted, 'REQ-ALG-110.6');
+    assert.ok(existsSync(path.join(wtRoot, 'cart', '001')), 'worktree conservato per la ripresa');
+
+    ocEnv(root, 'approve');
+    const second = await jsonReview(root, config);
+    assert.equal(second.exitCode ?? 0, 0);
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'approved');
+    const entries = await ocLog(root);
+    const developer = entries.filter((entry) => entry.mode === 'developer');
+    assert.equal(developer.length, 2);
+    assert.equal(developer[0].hasResume, false);
+    assert.equal(developer[1].hasResume, true, 'REQ-ALG-111: prompt con resume.md');
+    assert.equal(developer[0].cwd, developer[1].cwd, 'worktree riusato');
+  } finally {
+    clearOc();
+  }
+});
+
+test('S-16: task cloud che fallisce due volte va in needs_human', async () => {
+  const { root, wtRoot } = await project('s16');
+  ocEnv(root, 'fail');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Mai fatto', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const { result, exitCode } = await jsonReview(root, config);
+    assert.equal(exitCode, 4, 'REQ-REV-030');
+    assert.equal(result.needsHuman, true);
+    assert.equal(result.reviewed, 0);
+    const data = await readTask(root, 'cart', '001.md');
+    assert.equal(data.status, 'escalate');
+    assert.equal(data.needs_human, true, 'REQ-REV-012');
+    assert.equal(data.attempts, 2);
+    assert.equal(data.lease ?? null, null);
+    const attempts = (await events(root)).filter((event) => event.event === 'attempt');
+    assert.equal(attempts.length, 2, 'maxCloudRetries + 1');
+    assert.ok(attempts.every((event) => event.executor === 'cloud' && event.passed === false && event.fail_reason === 'gate:test'));
+    const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
+    assert.ok(state.keys.needs_human, 'notifica needs_human');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /escalated/);
+    assert.ok(!existsSync(path.join(wtRoot, 'cart', '001')), 'worktree rimosso');
+  } finally {
+    clearOc();
+  }
+});
+
+test('S-17: secondo giro di review con changes va in needs_human', async () => {
+  const { root } = await project('s17');
+  ocEnv(root, 'changes');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Da revisionare', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const first = await jsonReview(root, config);
+    assert.equal(first.exitCode ?? 0, 0);
+    const round1 = await readTask(root, 'cart', '001.md');
+    assert.equal(round1.status, 'merged');
+    assert.equal(round1.review_rounds, 1);
+    assert.ok(!round1.needs_human, 'needs_human opzionale: assente o falso');
+    const taskDir = path.join(root, '.relay', 'features', 'cart', 'tasks');
+    const names = (await fs.readdir(taskDir)).filter((name) => name.includes('-fix-')).sort();
+    assert.deepEqual(names, ['002-fix-001.md', '003-fix-001.md'], 'REQ-ALG-050: un fix per problema bloccante');
+    // Stato manuale: un fix approvato e l altro chiuso con intervento umano,
+    // così il task originale rientra in review senza promozione automatica.
+    await replaceField(path.join(taskDir, '002-fix-001.md'), 'status', 'approved');
+    await replaceField(path.join(taskDir, '003-fix-001.md'), 'status', 'merged');
+    await replaceField(path.join(taskDir, '003-fix-001.md'), 'needs_human', true);
+
+    const second = await jsonReview(root, config);
+    assert.equal(second.exitCode, 4, 'REQ-REV-030');
+    assert.equal(second.result.cloud, 0, 'nessun lavoro cloud');
+    const after = await readTask(root, 'cart', '001.md');
+    assert.equal(after.status, 'merged');
+    assert.equal(after.review_rounds, 2, 'REQ-ALG-055');
+    assert.equal(after.needs_human, true, 'REQ-ALG-057.1');
+    const stillThere = (await fs.readdir(taskDir)).filter((name) => name.includes('-fix-')).sort();
+    assert.deepEqual(stillThere, ['002-fix-001.md', '003-fix-001.md'], 'REQ-ALG-057.2: nessun nuovo fix task');
+    const verdicts = (await events(root)).filter((event) => event.event === 'review_verdict');
+    assert.equal(verdicts.length, 2);
+    assert.equal(verdicts[1].round, 2);
+    const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
+    assert.ok(state.keys.needs_human, 'REQ-ALG-057.3');
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-031: dry-run stampa cloud e batch senza effetti', async () => {
+  const { root } = await project('dryrev');
+  ocEnv(root, 'approve');
+  await fakeOpencode(root);
+  try {
+    await feature(root, 'cart', [
+      { file: '001.md', id: 1, title: 'In coda', executor: 'cloud', files: ['ok.txt'] },
+      { file: '002.md', id: 2, title: 'Gia unito', status: 'merged', files: ['ok.txt'] },
+    ]);
+    await write(root, '.relay/features/cart/LOG.md', '- 2026-12-01T00:00:00.000Z | cart/002 | merged | Commit di merge deadbee\n');
+    const config = fakeConfig(root);
+    const { result } = await jsonReview(root, config, { dryRun: true });
+    assert.deepEqual(result.cloud, ['cart/001']);
+    assert.equal(result.batches.length, 1);
+    assert.deepEqual(result.batches[0].tasks, ['cart/002']);
+    assert.equal(typeof result.batches[0].tokens, 'number');
+    assert.ok(!existsSync(path.join(root, '.relay', 'features', 'cart', 'STATE.json')), 'nessuno stato creato');
+    assert.equal((await events(root)).length, 0, 'nessun evento');
+    const branches = await gitOut(root, ['branch', '--list']);
+    assert.ok(!branches.includes('feature/cart'), 'nessun branch creato');
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'todo');
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-025: il reviewer modifica i file e le modifiche vengono annullate', async () => {
+  const { root, wtRoot } = await project('modrev');
+  ocEnv(root, 'modify');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Toccato', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const { result } = await jsonReview(root, config);
+    assert.equal(result.approved, 1, 'il verdetto si applica lo stesso');
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'approved');
+    assert.ok(!existsSync(path.join(wtRoot, 'cart', '_feature', 'reviewer-scratch.txt')), 'modifica annullata');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /reviewer_modified_files/);
+    assert.match(log, /reviewer-scratch\.txt/);
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-026: soli problemi minori valgono come approve', async () => {
+  const { root } = await project('minorrev');
+  ocEnv(root, 'minor');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Quasi perfetto', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const { result } = await jsonReview(root, config);
+    assert.equal(result.approved, 1);
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'approved');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/001 \| review_minor \|/);
+    const verdict = (await events(root)).find((event) => event.event === 'review_verdict');
+    assert.equal(verdict.verdict, 'changes');
+    assert.equal(verdict.blocking, 0);
+    assert.equal(verdict.minor, 1);
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-001: --only esegue una sola fase', async () => {
+  const { root } = await project('onlyrev');
+  ocEnv(root, 'approve');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [
+      { file: '001.md', id: 1, title: 'Cloud', executor: 'cloud', files: ['ok.txt'] },
+      { file: '002.md', id: 2, title: 'Unito', status: 'merged', files: ['ok.txt'] },
+    ]);
+    const config = fakeConfig(root);
+    const cloudOnly = await jsonReview(root, config, { only: 'cloud' });
+    assert.equal(cloudOnly.result.cloud, 1);
+    assert.equal(cloudOnly.result.reviewed, 0, 'nessuna review');
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'merged');
+    assert.equal((await readTask(root, 'cart', '002.md')).status, 'merged', 'review non eseguita');
+    assert.ok(!(await events(root)).some((event) => event.event === 'review_verdict'));
+
+    const reviewOnly = await jsonReview(root, config, { only: 'review' });
+    assert.equal(reviewOnly.result.cloud, 0, 'nessun lavoro cloud');
+    assert.equal(reviewOnly.result.reviewed, 2);
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'approved');
+    assert.equal((await readTask(root, 'cart', '002.md')).status, 'approved');
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-002: opencode mancante termina con il codice 5', async () => {
+  const { root } = await project('nooc');
+  const config = fakeConfig(root);
+  config.cloud.opencodeCommand = `opencode-mancante-${Date.now()}`;
+  await assert.rejects(reviewCommand(root, config, { json: true }), (error) => {
+    assert.equal(error.code, 'ENVIRONMENT');
+    assert.match(error.message, /OpenCode non trovato/);
+    return true;
+  });
+  await write(root, '.relay/config.json', JSON.stringify({ cloud: { opencodeCommand: config.cloud.opencodeCommand } }));
+  await assert.rejects(main(['review', '--dry-run', '--root', root, '--json']), (error) => error.code === 'ENVIRONMENT');
+  const bin = path.resolve(import.meta.dirname, '..', 'bin', 'relay.mjs');
+  const failure = await exec(process.execPath, [bin, 'review', '--root', root], { cwd: root }).catch((error) => error);
+  assert.equal(failure.code, 5);
+  assert.match(String(failure.stderr), /OpenCode non trovato/);
+});
+
+test('REQ-CLI: uso errato di review', async () => {
+  const { root } = await project('usage');
+  await assert.rejects(main(['review', '--only', 'tutto', '--root', root, '--json']), (error) => error.code === 'USAGE' && /only/.test(error.message));
+  await assert.rejects(main(['review', '--max-tasks', 'x', '--root', root, '--json']), (error) => error.code === 'USAGE' && /max-tasks/.test(error.message));
+});

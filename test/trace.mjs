@@ -1,5 +1,5 @@
 const requirements = [
-  'REQ-PKG-001..013','REQ-FMT-001..022','REQ-CFG-001..004','REQ-ALG-001..030',
+  'REQ-PKG-001..013','REQ-FMT-001..007','REQ-CFG-001..004','REQ-ALG-001..030',
   'REQ-ALG-060..073','REQ-ALG-120..123','REQ-CLI-001..008','REQ-VAL-001..006',
   'REQ-SEC-003..004','REQ-ERR-001..005','S-01','S-02','S-03','S-23'
 ];
@@ -17,7 +17,13 @@ const runRequirements = [
   'REQ-STS-010..013','REQ-NTF-005..007','REQ-ERR-002..003',
   'S-04','S-05','S-06','S-07','S-08','S-09','S-10','S-11'
 ];
+const reviewRequirements = [
+  'REQ-REV-001..002','REQ-REV-010..013','REQ-REV-020..031',
+  'REQ-ALG-040..043','REQ-ALG-050..057','REQ-ALG-100..102','REQ-ALG-110..111',
+  'REQ-FMT-020..022','S-12','S-13','S-14','S-15','S-16','S-17'
+];
 console.log(requirements.map(x=>`${x} -> test/core.test.mjs`).join('\n'));
 console.log(mapRequirements.map(x=>`${x} -> test/m2-map.test.mjs`).join('\n'));
 console.log(planRequirements.map(x=>`${x} -> test/m3-plan.test.mjs`).join('\n'));
 console.log(runRequirements.map(x=>`${x} -> test/m4-run.test.mjs`).join('\n'));
+console.log(reviewRequirements.map(x=>`${x} -> test/m5-review.test.mjs`).join('\n'));

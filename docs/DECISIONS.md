@@ -41,3 +41,21 @@
 - L'evento `attempt` si registra quando l'esito è definitivo (gate rosso, merge conflittuale, gate di integrazione rosso, merge riuscito): su interruzione o server non disponibile il tentativo non viene contato.
 - `integrationGate` restituisce `passed` (come `taskGates`): il ciclo controlla `gate.passed`; un controllo su `gate.ok`, proprietà inesistente, segnava sempre rosso il gate di integrazione.
 - Nei test `local.piCommand` punta a un `pi.cmd` finto che lancia lo script Node con `%*`: `runPi` costruisce la riga di comando con i flag verificati e la shell la passa intera allo script.
+
+# Decisioni M5
+
+- REQ-REV-025 "non deve cambiare altro": se il reviewer modifica i file, relay li riporta allo stato precedente (`checkout -- .` + `clean -fd`), scrive `reviewer_modified_files` in `LOG.md` e applica comunque il verdetto estratto.
+- `attempts` torna a 0 quando il passaggio cloud prende in carico un task (anche `paused`): lo storico resta in `runs.jsonl`, dove conta l'evento `attempt`.
+- REQ-ALG-100: `quota.patterns` viene confrontato con l'uscita del programma e con il codice di uscita come stringa, senza distinzione tra maiuscole e minuscole.
+- Con `--model` assente non viene passato il flag `-m`: il programma cloud usa il suo modello predefinito.
+- La quota durante la fase di review termina il comando con il codice 3 senza cambiare lo stato dei task: la regola 9.14 si applica solo al lavoro cloud.
+- `--max-tasks` vale per ciascuna fase separatamente: con `--only cloud` non limita la review e viceversa.
+- `review_rounds` aumenta prima del confronto con `maxReviewRounds`: il secondo verdetto `changes` consecutivo porta a `needs_human` (S-17).
+- Un fix task è "aperto" se il suo stato non è `merged` né `approved`; un task rivisto rientra in review solo se ha almeno un fix `approved` e nessuno aperto (REQ-ALG-055 + REQ-REV-020).
+- L'impatto di 9.7 viene calcolato dentro `mergeSequence` quando si fonde un fix task: la lista `impacted` del verdetto resta nel frontmatter del fix task.
+- Il diff per `resume.md` si legge prima del commit WIP (`git add -A` + `diff --cached`), così anche i file nuovi finiscono nell'elenco.
+- Il lease viene azzerato quando il task va in `paused`: alla ripresa il worktree esistente viene riusato.
+- L'esito negativo del programma cloud riusa `fail_reason: pi_error`, lo stesso della sezione 9.9.
+- Il prompt del reviewer viene scritto in `<integration>/.relay-task/review.md` e il messaggio è "Leggi il file .relay-task/review.md ed esegui le istruzioni": supera i limiti di lunghezza della riga di comando.
+- Quando i tentativi cloud di un task sono finiti (S-16), il comando porta il task a `escalate` con `needs_human`, elimina il worktree, notifica `needs_human` ed esce con il codice 4.
+- Nei test S-17 lo stato dei fix task viene imposto a mano (uno `approved`, l'altro `merged` con `needs_human`): così il task originale rientra in review senza attivare la promozione automatica di REQ-ALG-056.

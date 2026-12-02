@@ -1,4 +1,4 @@
-export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run> [argomenti] [opzioni]';
+export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run|review> [argomenti] [opzioni]';
 export const errorText=(message)=>`Errore: ${message}`;
 export const mapUsage='Uso: relay map [--budget N] [--provider id] [--source cartella]\n     relay map show <parola>... [--budget N]\n     relay map impact <file>... [--depth N]';
 export const unknownProvider=(id,ids)=>`Provider sconosciuto: ${id}. Provider disponibili: ${ids.join(', ')}.`;
@@ -51,3 +51,11 @@ export const runDryRun=(value)=>[
   'Comandi che relay eseguirebbe:',
   ...value.commands.map((command) => `- ${command}`),
 ].join('\n');
+export const reviewUsage='Uso: relay review [--feature <slug>] [--only cloud|review] [--model <id>] [--max-tasks N] [--dry-run]';
+export const reviewBadOnly=(value)=>`Valore non valido per --only: ${value}. Sono ammessi cloud e review.`;
+export const reviewDryRun=(value)=>[
+  `Task cloud: ${value.cloud.length ? value.cloud.join(', ') : 'nessuno'}`,
+  `Lotti di review: ${value.batches.length}`,
+  ...value.batches.map((batch)=>`- ${batch.feature}: ${batch.tasks.join(', ')} (${batch.tokens} token)`),
+].join('\n');
+export const reviewSummary=(value)=>`Riepilogo: ${value.cloud} task cloud, ${value.reviewed} task revisionati, ${value.approved} approvati, ${value.merged} uniti, ${value.attempts} tentativi, ${value.seconds}s`;

@@ -131,7 +131,7 @@ async function hasBranch(root, config, branch) {
   return result.stdout.trim().length > 0;
 }
 
-async function excludeTaskFolder(root, config) {
+export async function excludeTaskFolder(root, config) {
   const common = (await runGit(root, ['rev-parse', '--git-common-dir'], { config })).stdout.trim();
   const file = path.resolve(root, common, 'info', 'exclude');
   let text = '';
