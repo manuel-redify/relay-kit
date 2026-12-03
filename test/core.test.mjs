@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { parseFrontmatter } from '../src/core/frontmatter.mjs';
 import { dependencySatisfied, featurePhase, orderTasks } from '../src/core/calculations.mjs';
 import { schema } from '../src/core/schema.mjs';
+import { validate } from '../src/core/validator.mjs';
+import { DEFAULTS } from '../src/core/config.mjs';
 
 test('frontmatter parses YAML and preserves body', () => {
   const parsed = parseFrontmatter('---\nid: "001"\nstatus: todo\n---\n\n## Obiettivo\nX');
@@ -21,4 +26,30 @@ test('phase and task ordering follow M1 rules', () => {
 test('schema is available to CLI and validator from one definition', () => {
   assert.match(schema('task'), /test_cmd/);
   assert.equal(schema('task', true).name, 'task');
+});
+
+// REQ-VAL-002, riga "Task, sezioni": le sezioni obbligatorie esistono e non sono vuote.
+async function sectionFixture(taskBody) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'relay-val-'));
+  const fdir = path.join(root, '.relay', 'features', 'cart');
+  await mkdir(path.join(fdir, 'tasks'), { recursive: true });
+  await writeFile(path.join(fdir, 'PLAN.md'),
+    '---\nfeature: cart\ntitle: Carrello\nstatus: draft\nacceptance:\n  - id: AC-1\n    text: Test\n    verify: auto\n---\n\n## Obiettivo\n\nPiano.\n', 'utf8');
+  await writeFile(path.join(fdir, 'tasks', '001-render.md'),
+    `---\nid: 001\nfeature: cart\ntitle: Render\nstatus: todo\nexecutor: local\nfiles: [src/a.js]\ntest_cmd: npm test\ncovers: [AC-1]\n---\n\n${taskBody}`, 'utf8');
+  return root;
+}
+async function sectionIssues(taskBody) {
+  const issues = await validate(await sectionFixture(taskBody), DEFAULTS);
+  return issues.filter((issue) => issue.message === 'sezione obbligatoria vuota');
+}
+test('REQ-VAL-002: sezioni obbligatorie ben formate non sono vuote', async () => {
+  const body = '## Obiettivo\n\nDescrizione.\n\n## Contesto\n\nContesto.\n\n## Accettazione\n\nIl test è verde.\n\n## Fuori scope\n\nNient\'altro.\n';
+  assert.deepEqual(await sectionIssues(body), []);
+});
+test('REQ-VAL-002: sezione obbligatoria senza contenuto è un errore', async () => {
+  const body = '## Obiettivo\n\nDescrizione.\n\n## Contesto\n\n## Accettazione\n\nOk.\n\n## Fuori scope\n\nNo.\n';
+  const issues = await sectionIssues(body);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].level, 'error');
 });
