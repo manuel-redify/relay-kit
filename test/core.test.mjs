@@ -41,7 +41,7 @@ async function sectionFixture(taskBody) {
 }
 async function sectionIssues(taskBody) {
   const issues = await validate(await sectionFixture(taskBody), DEFAULTS);
-  return issues.filter((issue) => issue.message === 'sezione obbligatoria vuota');
+  return issues.filter((issue) => issue.message.startsWith('sezione obbligatoria'));
 }
 test('REQ-VAL-002: sezioni obbligatorie ben formate non sono vuote', async () => {
   const body = '## Obiettivo\n\nDescrizione.\n\n## Contesto\n\nContesto.\n\n## Accettazione\n\nIl test è verde.\n\n## Fuori scope\n\nNient\'altro.\n';
@@ -52,4 +52,24 @@ test('REQ-VAL-002: sezione obbligatoria senza contenuto è un errore', async () 
   const issues = await sectionIssues(body);
   assert.equal(issues.length, 1);
   assert.equal(issues[0].level, 'error');
+});
+test('REQ-VAL-002: sezione obbligatoria assente è un errore', async () => {
+  const body = '## Obiettivo\n\nDescrizione.\n\n## Accettazione\n\nOk.\n\n## Fuori scope\n\nNo.\n';
+  const issues = await sectionIssues(body);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].level, 'error');
+  assert.equal(issues[0].message, 'sezione obbligatoria mancante');
+});
+test('REQ-VAL-002: Obiettivo oltre 300 caratteri è un avviso', async () => {
+  const body = `## Obiettivo\n\n${'x'.repeat(301)}\n\n## Contesto\n\nC.\n\n## Accettazione\n\nA.\n\n## Fuori scope\n\nF.\n`;
+  const root = await sectionFixture(body);
+  const issues = await validate(root, DEFAULTS);
+  assert.equal(issues.filter((issue) => issue.level === 'error').length, 0);
+  const warning = issues.find((issue) => issue.message === 'Obiettivo oltre 300 caratteri');
+  assert.equal(warning?.level, 'warning');
+});
+test('REQ-VAL-002: Obiettivo di 300 caratteri non è un avviso', async () => {
+  const body = `## Obiettivo\n\n${'x'.repeat(300)}\n\n## Contesto\n\nC.\n\n## Accettazione\n\nA.\n\n## Fuori scope\n\nF.\n`;
+  const issues = await validate(await sectionFixture(body), DEFAULTS);
+  assert.equal(issues.filter((issue) => issue.message.includes('300')).length, 0);
 });

@@ -79,3 +79,9 @@
 - Il messaggio `closeFixTasks` non contiene il suffisso "Esegui:": lo aggiunge `notify` con il `command` passato (`relay run`).
 - Il `git add -A` di `--approve` precede `git.excludeTaskFolder`, così i prompt di `.relay-task/` non finiscono nel commit dei learnings.
 - Nei test M6 i fix task non vengono sottoposti a `validate()`: la regex del controllo `sezione obbligatoria vuota` (`/## Obiettivo\s*$/m`) segnala come vuota ogni intestazione seguita da riga vuota, cioè lo stile di `templates/task.md`. Difetto latente del validatore M1, non corretto in M6. Corretto in seguito: il controllo verifica il corpo della sezione dalla riga dell'intestazione alla successiva (`sectionText` in `src/core/validator.mjs`), così un task ben formato non viene più segnalato.
+
+# Decisioni successivi a M6
+
+- `validate` applica ora l'intera riga "Task, sezioni" di REQ-VAL-002: oltre alle sezioni vuote, segnala come errore una sezione obbligatoria assente (`sezione obbligatoria mancante`) e come avviso un `Obiettivo` oltre 300 caratteri. L'avviso non blocca `relay approve`, che reagisce solo agli errori.
+- I controlli nuovi usano `sectionText`, che restituisce `null` se la sezione manca: da lì derivano sia "mancante" sia "vuota", con un solo punto che legge il corpo della sezione.
+- I test M4/M5 costruiscono task con la sola sezione `Obiettivo` e passano comunque: quei fixture hanno già altri errori di validazione, quindi `actionsRequired` restituisce già "Correggi gli errori di validazione". `close` non chiama `validate()` (vedi la nota sopra).
