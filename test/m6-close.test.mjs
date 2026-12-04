@@ -576,7 +576,8 @@ test('S-18 REQ-CLS-011/020/030/040/050/060/002: chiusura completa fino a --finis
   assert.ok(closed, 'evento feature_closed registrato');
   assert.equal(closed.feature, 'cart');
   assert.equal(closed.tasks, 1);
-  assert.equal(closed.fixes, 0);
+  assert.equal(closed.fix_tasks, 0);
+  assert.equal(closed.escalations, 0);
   assert.equal(existsSync(path.join(fx.root, '.relay', 'stats', 'runs.jsonl')), true, 'REQ-CLS-083: statistiche intatte');
 });
 

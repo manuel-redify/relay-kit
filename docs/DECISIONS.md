@@ -36,7 +36,7 @@
 - Il merge conflittuale di REQ-RUN-041 annulla il merge, elimina worktree e branch del task e li ricrea dal branch della feature aggiornato: i commit del tentativo conflittuale si perdono, tradeoff scelto per non lasciare worktree in stati intermedi.
 - Su Windows le variabili d'ambiente arrivano con il nome originale (`Path`): il confronto con l'elenco chiuso di REQ-RUN-005 e il prefisso `NODE_*` sono senza maiuscole, altrimenti `PATH` non passa ai programmi figli.
 - `env.allow` è l'unico modo per far passare una variabile il cui nome contiene `KEY`, `TOKEN`, `SECRET`, `PASSWORD` o `CREDENTIAL`; `PATHEXT` non è aggiunto all'elenco: la shell Windows risolve `node` e `git` anche senza, come verificato a runtime.
-- Gli allarmi di REQ-RUN-045 e REQ-STS-040..043 sono rimandati a M7: `run` stampa il riepilogo ma non valuta ancora gli allarmi.
+- Gli allarmi di REQ-RUN-045 e REQ-STS-040..043 sono rimandati a M7: `run` stampa il riepilogo ma non valuta ancora gli allarmi. (Supersita in M7: la valutazione alla fine di `run` è implementata, vedi "Decisioni M7".)
 - Il recupero dei lease scaduti (sezione 9.9) scrive solo la riga in `LOG.md`: non registra eventi in `runs.jsonl` e non conta come tentativo (REQ-ALG-063).
 - L'evento `attempt` si registra quando l'esito è definitivo (gate rosso, merge conflittuale, gate di integrazione rosso, merge riuscito): su interruzione o server non disponibile il tentativo non viene contato.
 - `integrationGate` restituisce `passed` (come `taskGates`): il ciclo controlla `gate.passed`; un controllo su `gate.ok`, proprietà inesistente, segnava sempre rosso il gate di integrazione.
@@ -85,3 +85,17 @@
 - `validate` applica ora l'intera riga "Task, sezioni" di REQ-VAL-002: oltre alle sezioni vuote, segnala come errore una sezione obbligatoria assente (`sezione obbligatoria mancante`) e come avviso un `Obiettivo` oltre 300 caratteri. L'avviso non blocca `relay approve`, che reagisce solo agli errori.
 - I controlli nuovi usano `sectionText`, che restituisce `null` se la sezione manca: da lì derivano sia "mancante" sia "vuota", con un solo punto che legge il corpo della sezione.
 - I test M4/M5 costruiscono task con la sola sezione `Obiettivo` e passano comunque: quei fixture hanno già altri errori di validazione, quindi `actionsRequired` restituisce già "Correggi gli errori di validazione". `close` non chiama `validate()` (vedi la nota sopra).
+
+# Decisioni M7
+
+- `--from` è ripetibile: `parse` accumula i valori in una lista. Le sorgenti sono file `runs.jsonl` o cartelle `.relay/stats`; un percorso mancante viene ignorato (REQ-STS-022 non specifica il comportamento, scelta più semplice). Con `--from` la sorgente predefinita del progetto non viene letta.
+- Le metriche di REQ-STS-020 si raggruppano per `<model>|<server_params_hash>` sugli `attempt` locali; gli eventi che non hanno modello (escalation, review_verdict, attempt cloud) si associano ai task del gruppo, e `quota_interruption` si conta per uguaglianza di `model` (l'evento non ha hash).
+- "Task approvato" vale il task con un verdetto `approve` o un `changes` senza problemi bloccanti, la stessa regola di `applyVerdict`; se i token cloud mancano (OpenCode non li riporta ancora) la metrica è nulla, come da tabella.
+- Il tasso di rigetto usa il primo verdetto del task (ordinato per `ts`) con `blocking > 0`, sul totale dei task con almeno un verdetto.
+- La finestra dell'allarme ordina i task locali per il primo `attempt` (ts) e prende gli ultimi `stats.window`: sotto la metà non si valuta e non si tocca la notifica. `--model` filtra i gruppi ma non la finestra.
+- La notifica dell'allarme usa il messaggio esatto di REQ-STS-043 passato con `command: ''`: `notify` non appende ". Esegui: " quando il comando è vuoto (per gli altri eventi il testo resta invariato, hanno tutti un comando). Quando l'allarme non scatta si cancella la chiave con `active: false` (REQ-NTF-006); l'evento `alarm` si registra invece a ogni scatto, la notifica resta deduplicata.
+- Gli allarmi alla fine di `run` (REQ-RUN-045) si valutano prima del riepilogo; il `--dry-run` è escluso perché non esegue task.
+- L'evento `approved` (REQ-APP-006) si registra solo al primo approvamento, riconosciuto dal messaggio senza "già approvato", con `target` `masterplan` o `plan`.
+- L'evento `feature_closed` usa i campi di REQ-STS-012 (`escalations`, `fix_tasks`); report e riepilogo di `close` tengono i nomi `escalation`/`fixes` di `numbersOf`.
+- Con `--baseline` gli eventi di `--from` partecipano anche alla finestra dell'allarme, ma evento e notifica si scrivono sempre nella radice corrente.
+- La riga di confronto della baseline (REQ-STS-021) mette a confronto il pass al primo tentativo della finestra con `firstPass` della baseline.

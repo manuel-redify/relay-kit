@@ -27,7 +27,7 @@ export async function notify(root, event, data = {}, config = {}, actions = []) 
   state.keys[event] = key;
   // Il discriminante completa il comando solo quando il comando viene dal catalogo (REQ-NTF-005/006).
   const suffix = discriminator && data.command === undefined ? ` ${discriminator}` : '';
-  const text = `${message}. Esegui: ${command}${suffix}`.slice(0, 200);
+  const text = (command ? `${message}. Esegui: ${command}${suffix}` : message).slice(0, 200);
   state.history = [...state.history, { event, key, text }].slice(-10);
   await writeAtomic(file, `${JSON.stringify(state, null, 2)}\n`);
   if (config.notify?.includes('console')) console.error(`[relay] ${text}`);

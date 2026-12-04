@@ -474,7 +474,10 @@ async function finishPhase(root, config, feature, opts) {
   }
 
   // 6/7. evento e riscrittura degli indici (.relay/stats/ resta intatto).
-  await recordEvent(root, 'feature_closed', { feature: slug, ...numbers });
+  await recordEvent(root, 'feature_closed', {
+    feature: slug, tasks: numbers.tasks, escalations: numbers.escalation,
+    fix_tasks: numbers.fixes, attempts: numbers.attempts,
+  });
   await renderIndexes(root, []);
 
   const summary = { slug, closed: true, ...numbers };

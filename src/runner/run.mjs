@@ -21,6 +21,7 @@ import { runGate, taskGates, integrationGate, appendGateLog } from '../integrati
 import { takeLease, recoverLeases } from './lease.mjs';
 import { applyFixImpact } from '../review/fix.mjs';
 import { mapCommand } from '../cli/map.mjs';
+import { evaluateAlarms } from '../stats/stats.mjs';
 import * as M from '../cli/messages.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -475,6 +476,8 @@ export async function runCommand(root, config, opts = {}) {
   }
 
   summary.seconds = Math.round((Date.now() - started) / 1000);
+  // REQ-RUN-045/REQ-STS-040: alla fine del comando relay valuta gli allarmi.
+  await evaluateAlarms(root, config);
   if (opts.json) console.log(JSON.stringify(summary, null, 2));
   else console.log(M.runSummary(summary));
   await renderIndexes(root, await currentActions(root, config));

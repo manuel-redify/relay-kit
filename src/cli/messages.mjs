@@ -1,4 +1,4 @@
-export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run|review|close|close-prd> [argomenti] [opzioni]';
+export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run|review|close|close-prd|stats> [argomenti] [opzioni]';
 export const errorText=(message)=>`Errore: ${message}`;
 export const mapUsage='Uso: relay map [--budget N] [--provider id] [--source cartella]\n     relay map show <parola>... [--budget N]\n     relay map impact <file>... [--depth N]';
 export const unknownProvider=(id,ids)=>`Provider sconosciuto: ${id}. Provider disponibili: ${ids.join(', ')}.`;
@@ -84,3 +84,32 @@ export const closePrdUnknown=(prd)=>`Masterplan non trovato: ${prd}`;
 export const closePrdNotReady=(open,folders)=>`PRD non chiudibile. Feature aperte: ${open.length?open.join(', '):'nessuna'}. Cartelle presenti: ${folders.length?folders.join(', '):'nessuna'}.`;
 export const closePrdDryRun=(files)=>['Cancellerei:',...files.map((file)=>`- ${file}`),'Poi riscriverei MASTERPLAN.md.'].join('\n');
 export const closePrdDone=(prd,count)=>`PRD chiuso: ${prd} (${count} feature chiuse)`;
+export const statsUsage='Uso: relay stats [--model <nome>] [--since <data>] [--feature <slug>] [--from <percorso>...] [--baseline <summary.json>] [--json]';
+export const statsMissingValue=(name)=>`Manca il valore dell'opzione --${name}.`;
+export const statsBadSince=(value)=>`Data non valida per --since: ${value}`;
+export const statsBaselineMissing=(file)=>`File non trovato: ${file}`;
+export const statsBaselineInvalid='summary.json deve essere una lista di oggetti.';
+export const statsBaselineNoModel=(model)=>`Nessun oggetto con name ${model} nel summary.`;
+export const statsNoEvents='Nessun evento locale da mostrare.';
+const shown=(value)=>value===null||value===undefined?'-':String(value);
+export const statsAlarm=(alarm)=>`Allarme ${alarm.name}: valore ${alarm.value}, soglia ${alarm.threshold}`;
+export const statsTable=(value)=>{
+  const rows=[];
+  if(!value.groups.length)rows.push(statsNoEvents);
+  for(const group of value.groups)rows.push([
+    `Gruppo ${group.key}`,
+    `- Task avviati: ${group.started}`,
+    `- Pass al primo tentativo: ${shown(group.firstPass)}`,
+    `- Pass dopo retry: ${shown(group.retryPass)}`,
+    `- Tasso di escalation: ${shown(group.escalationRate)}`,
+    `- Tasso di rigetto in review: ${shown(group.rejectionRate)}`,
+    `- Mediana dei secondi per task: ${shown(group.medianSeconds)}`,
+    `- Mediana dei token al secondo: ${shown(group.medianTokPerS)}`,
+    `- Interruzioni per quota: ${group.quotaInterruptions}`,
+    `- Token cloud per task approvato: ${shown(group.cloudTokensPerApproved)}`,
+  ].join('\n'));
+  if(value.baseline)rows.push(`Baseline ${value.baseline.model}: firstPass ${shown(value.baseline.firstPass)}, finalPass ${shown(value.baseline.finalPass)}, toolCall ${shown(value.baseline.toolCall)}, genTps ${shown(value.baseline.genTps)}`);
+  if(value.comparison&&value.comparison.delta!==null)rows.push(`Confronto baseline: pass al primo tentativo ${value.comparison.current} vs ${value.comparison.baseline} (Δ ${value.comparison.delta})`);
+  if(value.alarm)rows.push(statsAlarm(value.alarm));
+  return rows.join('\n');
+};
