@@ -1,0 +1,6 @@
+prd: "{{PRD_SLUG}}"
+title: "{{TITLE}}"
+sources: []
+hash: ""
+status: draft
+features: []

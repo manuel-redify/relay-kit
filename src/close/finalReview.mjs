@@ -125,8 +125,8 @@ export async function finalReview({ root, config, cwd, plan, baseCommit, state }
       '{"verdict":"approve"|"changes","issues":[{"file":"...","problem":"...","fix":"...","severity":"blocking"|"minor"}],"test_quality":[{"file":"...","comment":"..."}],"learnings":["..."]}',
     ].join('\n');
     const composed = await composePrompt(root, 'reviewer',
-      { FEATURE: plan?.feature ?? '', TASKS: 'review finale', CONTEXT: context },
-      { limits: config.limits });
+      { FEATURE: plan?.feature ?? '', TASKS: 'review finale' },
+      { limits: config.limits, context });
     const promptFile = path.join(cwd, '.relay-task', 'review.md');
     await fs.mkdir(path.dirname(promptFile), { recursive: true });
     await fs.writeFile(promptFile, composed.text, 'utf8');

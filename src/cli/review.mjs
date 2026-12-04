@@ -355,9 +355,11 @@ async function composeBatchPrompt(root, config, feature, batch, diffs) {
       gates || '(non disponibile)',
     ].join('\n'));
   }
+  // La prima riga dichiara la modalità, come fa già il contesto della distillazione.
+  const context = ['## Modalità\n\nbatch', ...sections].join('\n\n');
   const composed = await composePrompt(root, 'reviewer',
-    { FEATURE: feature.slug, TASKS: batch.tasks.map((task) => task.ref).join(', '), CONTEXT: sections.join('\n\n') },
-    { limits: config.limits });
+    { FEATURE: feature.slug, TASKS: batch.tasks.map((task) => task.ref).join(', ') },
+    { limits: config.limits, context });
   return composed.text;
 }
 

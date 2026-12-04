@@ -413,6 +413,7 @@ test('S-12: review con verdetto approve', async () => {
     assert.match(prompt, /### Diff/);
     assert.match(prompt, /### Esito dei gate/);
     assert.ok(!prompt.includes('## Scoperte'), 'REQ-REV-023: Scoperte escluse');
+    assert.ok(prompt.includes('## Modalità\n\nbatch'), 'modalità batch dichiarata nel contesto');
   } finally {
     clearOc();
   }

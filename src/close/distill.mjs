@@ -75,8 +75,8 @@ export async function distillLearnings({ root, config, cwd, slug, dir, finalLear
     'Da 3 a 10 voci, oppure {"items":[]}.',
   ].join('\n');
   const composed = await composePrompt(root, 'reviewer',
-    { FEATURE: slug, TASKS: 'distillazione', CONTEXT: context },
-    { limits: config.limits });
+    { FEATURE: slug, TASKS: 'distillazione' },
+    { limits: config.limits, context });
   const promptFile = path.join(cwd, '.relay-task', 'distill.md');
   await fs.mkdir(path.dirname(promptFile), { recursive: true });
   await fs.writeFile(promptFile, composed.text, 'utf8');

@@ -99,3 +99,10 @@
 - L'evento `feature_closed` usa i campi di REQ-STS-012 (`escalations`, `fix_tasks`); report e riepilogo di `close` tengono i nomi `escalation`/`fixes` di `numbersOf`.
 - Con `--baseline` gli eventi di `--from` partecipano anche alla finestra dell'allarme, ma evento e notifica si scrivono sempre nella radice corrente.
 - La riga di confronto della baseline (REQ-STS-021) mette a confronto il pass al primo tentativo della finestra con `firstPass` della baseline.
+
+# Decisioni successive a M7 — contesto del reviewer come parte separata
+
+- Il contesto della review (batch, final, distill) passa da `options.context` di `composePrompt` e non più dalla variabile `{{CONTEXT}}`: il prompt diventa ruolo `---` regole `---` contesto, come chiede REQ-ALG-080, e riscrivere un file di ruolo non può più perdere i dati in modo silenzioso (le variabili non usate non danno errore; era la causa dei 8 fallimenti M5 dopo la riscrittura di `roles/reviewer.md`).
+- I call site restano tre: `composeBatchPrompt` (REQ-REV-023), `finalReview` (REQ-CLS-040) e `distillLearnings` (REQ-CLS-050). `FEATURE` e `TASKS` restano passate come variabili (inutilizzate dai ruoli attuali, come per `TASK_REF`/`WORKTREE` del developer).
+- I ruoli `developer` e `plan`/`plan-prd` non richiedono modifiche: il developer riceve contratto e contesto già come parti separate, i planner hanno conservato tutti i loro segnaposto.
+- La modalità batch è dichiarata nel contesto con `## Modalità` + `batch`, stesso formato della distillazione; `final` non la dichiara (i dati — piano e diff — la fanno comunque distinguere), marker opzionale se servisse.

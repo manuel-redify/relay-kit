@@ -1,1 +1,147 @@
-{}
+{
+  "backlogCap": 8,
+  "maxRetries": 2,
+  "maxCloudRetries": 1,
+  "maxReviewRounds": 2,
+  "leaseTimeoutMinutes": 30,
+  "baseBranch": "auto",
+  "lowPriority": true,
+  "deleteFeatureBranch": true,
+  "env": {
+    "allow": []
+  },
+  "git": {
+    "noVerify": true
+  },
+  "gates": {
+    "typecheck": null,
+    "lint": null,
+    "test": null,
+    "build": null,
+    "timeoutSeconds": {
+      "typecheck": 300,
+      "lint": 300,
+      "test": 600,
+      "build": 900
+    }
+  },
+  "local": {
+    "piCommand": "pi",
+    "thinking": "off",
+    "taskTimeoutSeconds": 1200,
+    "modelId": "auto",
+    "contextWindow": 16384,
+    "maxTokens": 4096,
+    "server": {
+      "baseUrl": "http://127.0.0.1:8089/v1",
+      "autostart": false,
+      "exe": null,
+      "args": [],
+      "startTimeoutSeconds": 300
+    }
+  },
+  "cloud": {
+    "opencodeCommand": "opencode",
+    "plannerCommand": null,
+    "extraArgs": [],
+    "models": {
+      "planner": null,
+      "developer": null,
+      "reviewer": null
+    },
+    "providerPool": [],
+    "taskTimeoutSeconds": 1800
+  },
+  "quota": {
+    "patterns": [
+      "429",
+      "rate.?limit",
+      "quota",
+      "too many requests",
+      "usage limit",
+      "resource.?exhausted"
+    ]
+  },
+  "worktree": {
+    "baseDir": "auto",
+    "nodeModules": "junction",
+    "copyFiles": []
+  },
+  "review": {
+    "batchMaxTasks": 5,
+    "batchMaxDiffTokens": 12000,
+    "finalMaxDiffTokens": 30000,
+    "maxFixTasksPerTask": 3
+  },
+  "limits": {
+    "maxFilesLocalTask": 3,
+    "maxTaskTokens": 10000,
+    "agentsMdMaxTokens": 1000,
+    "gateOutputMaxChars": 3000
+  },
+  "cloudOnlyPatterns": [
+    "**/schema.prisma",
+    "**/migrations/**",
+    "**/drizzle/**",
+    "**/auth/**",
+    "package.json",
+    "**/package.json",
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "yarn.lock"
+  ],
+  "definitionOfDone": {
+    "checks": [
+      "build",
+      "typecheck",
+      "lint",
+      "test",
+      "no-debug",
+      "no-secrets"
+    ],
+    "testGlobs": [
+      "**/*.test.{ts,tsx,js,jsx}",
+      "**/*.spec.{ts,tsx,js,jsx}",
+      "e2e/**",
+      "tests/**"
+    ],
+    "migrationsCheck": null
+  },
+  "codemap": {
+    "provider": "auto",
+    "tokenBudget": 8000
+  },
+  "stats": {
+    "window": 20,
+    "alarms": {
+      "escalationRate": 0.4,
+      "firstPassDrop": 0.2
+    }
+  },
+  "security": {
+    "testCmdPrefixes": [
+      "pnpm",
+      "npm",
+      "yarn",
+      "bun",
+      "npx",
+      "node",
+      "vitest",
+      "jest",
+      "playwright",
+      "tsc"
+    ],
+    "deniedWords": [
+      "rm",
+      "del",
+      "curl",
+      "wget",
+      "Invoke-WebRequest",
+      "powershell"
+    ]
+  },
+  "notify": [
+    "console",
+    "file"
+  ]
+}
