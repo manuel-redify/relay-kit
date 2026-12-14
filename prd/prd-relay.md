@@ -290,6 +290,7 @@ docs/knowledge.md                 conoscenza permanente, tracciato in git
   masterplans/<prd>.md            generato
   codemap/                        index.md, modules/, graph.json
   roles/                          sostituzioni facoltative dei ruoli
+  templates/                      copia dei template del pacchetto, i file presenti non vengono sovrascritti
   prompts/                        prompt composti per le sessioni del planner
   runtime/                        file temporanei (models.json di Pi)
   stats/runs.jsonl                eventi
@@ -724,7 +725,7 @@ Una feature è attiva se è `in_esecuzione`, `pronta_per_chiusura` o `in_chiusur
 
 **REQ-INIT-001.** Il comando deve verificare che la cartella sia un repository git con almeno un commit. Altrimenti deve terminare con il codice 5.
 
-**REQ-INIT-002.** Il comando deve creare la struttura `.relay/` della sezione 6.4 (cartelle vuote comprese).
+**REQ-INIT-002.** Il comando deve creare la struttura `.relay/` della sezione 6.4 (cartelle vuote comprese) e copiare in `.relay/templates/` i file di `templates/` del pacchetto. Un file già presente in `.relay/templates/` non deve essere sovrascritto.
 
 **REQ-INIT-003.** Il comando deve scrivere `.relay/config.json` con tutti i valori predefiniti e con i comandi dei gate rilevati.
 

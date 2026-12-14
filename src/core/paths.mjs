@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { rootNotFound } from '../cli/messages.mjs';
+
+// Radice del pacchetto installato (dipendenza, link o checkout).
+export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export function findRoot(start = process.cwd(), explicit) {
   if (explicit) return path.resolve(explicit);

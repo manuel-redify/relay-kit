@@ -138,6 +138,7 @@ I file prodotti lungo il percorso:
   masterplans/<prd>.yaml       sorgente scritta da plan-prd
   masterplans/<prd>.md         generato
   codemap/                     index.md, modules/, graph.json
+  templates/                   copia dei template del pacchetto (init non sovrascrive)
   features/<slug>/PLAN.md      piano approvato
   features/<slug>/tasks/NNN-nome.md
   features/<slug>/LOG.md       storico del task

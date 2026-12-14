@@ -75,7 +75,7 @@ async function snapshot(root) {
   return value;
 }
 
-const expectedDirs = ['masterplans', 'features', 'codemap/modules', 'roles', 'prompts', 'runtime', 'stats', 'locks'];
+const expectedDirs = ['masterplans', 'features', 'codemap/modules', 'roles', 'prompts', 'runtime', 'stats', 'locks', 'templates'];
 
 test('REQ-INIT-001: init richiede un repository git con almeno un commit', async () => {
   const bare = await tempDir('init1');
@@ -92,6 +92,27 @@ test('REQ-INIT-002: crea la struttura .relay della sezione 6.4 con le cartelle v
     const stat = await fs.stat(path.join(root, '.relay', dir));
     assert.ok(stat.isDirectory(), `REQ-INIT-002: cartella .relay/${dir}`);
   }
+});
+
+test('REQ-INIT-002/REQ-INIT-008: init copia i template del pacchetto senza sovrascrivere', async () => {
+  const source = path.join(import.meta.dirname, '..', 'templates');
+  const names = (await fs.readdir(source, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  assert.ok(names.length >= 1, 'REQ-INIT-002: il pacchetto contiene template');
+  const root = await gitRepo('init-tpl');
+  const first = await init(root);
+  for (const name of names) {
+    const dest = path.join(root, '.relay', 'templates', name);
+    const stat = await fs.stat(dest);
+    assert.ok(stat.isFile(), `REQ-INIT-002: file .relay/templates/${name}`);
+    assert.equal(await fs.readFile(dest, 'utf8'), await fs.readFile(path.join(source, name), 'utf8'), `REQ-INIT-002: contenuto di ${name}`);
+    assert.ok(first.created.includes(`.relay/templates/${name}`), `REQ-INIT-002: ${name} elencato tra le creazioni`);
+  }
+  // REQ-INIT-008: il secondo init non tocca i file già presenti, anche se modificati.
+  const dest = path.join(root, '.relay', 'templates', names[0]);
+  await fs.writeFile(dest, 'personale\n', 'utf8');
+  const second = await init(root);
+  assert.equal(await fs.readFile(dest, 'utf8'), 'personale\n', 'REQ-INIT-008: il template modificato resta');
+  assert.ok(!second.created.some((entry) => entry.startsWith('.relay/templates/')), 'REQ-INIT-008: nessun template rielencato');
 });
 
 test('REQ-INIT-003/REQ-CFG-002: config.json con tutti i valori e i gate rilevati', async () => {

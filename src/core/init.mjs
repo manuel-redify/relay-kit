@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DEFAULTS, mergeConfig, saveConfig } from './config.mjs';
-import { configPath } from './paths.mjs';
+import { configPath, relayDir, packageRoot } from './paths.mjs';
 import { initNotGit } from '../cli/messages.mjs';
 
 const exec = promisify(execFile);
@@ -43,6 +43,21 @@ async function makeDir(root, segments, created) {
   if (!before) created.push(path.relative(root, target).split(path.sep).join('/') + '/');
 }
 
+// REQ-INIT-002: la cartella templates del pacchetto viene copiata in .relay/templates come
+// punto di partenza del progetto; un file già presente non viene mai sovrascritto (REQ-INIT-008).
+async function copyTemplates(root, created) {
+  await makeDir(root, path.join('.relay', 'templates'), created);
+  const source = path.join(packageRoot, 'templates');
+  const entries = await fs.readdir(source, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const dest = path.join(relayDir(root), 'templates', entry.name);
+    if (await exists(dest)) continue;
+    await fs.copyFile(path.join(source, entry.name), dest);
+    created.push(`.relay/templates/${entry.name}`);
+  }
+}
+
 export async function init(root) {
   if (!(await command(root, ['rev-parse', '--is-inside-work-tree'])) || !(await command(root, ['rev-parse', 'HEAD']))) {
     throw Object.assign(new Error(initNotGit), { code: 'ENVIRONMENT' });
@@ -50,6 +65,7 @@ export async function init(root) {
   const created = [];
   await makeDir(root, '.relay', created);
   for (const dir of dirs) await makeDir(root, path.join('.relay', dir), created);
+  await copyTemplates(root, created);
 
   // REQ-INIT-008: merge profondo, così un secondo lancio non cambia i valori già presenti.
   let config = mergeConfig({}, DEFAULTS);

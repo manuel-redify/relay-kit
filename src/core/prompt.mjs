@@ -1,11 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { relayDir } from './paths.mjs';
+import { relayDir, packageRoot } from './paths.mjs';
 import { estimateTokens } from '../map/tokens.mjs';
 import { unknownPlaceholder, roleMissing, agentsTruncated } from '../cli/messages.mjs';
-
-const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // REQ-PLN-010: ogni segnaposto {{NOME}} del modello va sostituito. Un segnaposto sconosciuto è un errore.
 export function substitute(template, variables) {
