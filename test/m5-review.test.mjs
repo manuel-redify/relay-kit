@@ -57,7 +57,7 @@ const scenario = process.env.FAKE_OC || 'ok';
 const isRetry = message.indexOf('Rispondi solo con JSON') >= 0;
 const isReviewer = message.indexOf('review.md') >= 0 || isRetry;
 const modelIndex = args.indexOf('-m');
-const record = { scenario: scenario, mode: isReviewer ? 'reviewer' : 'developer', cwd: cwd, model: modelIndex >= 0 ? args[modelIndex + 1] : null };
+const record = { scenario: scenario, mode: isReviewer ? 'reviewer' : 'developer', cwd: cwd, model: modelIndex >= 0 ? args[modelIndex + 1] : null, message: message };
 if (!isReviewer) {
   let prompt = '';
   try { prompt = fs.readFileSync(path.join(cwd, '.relay-task', 'prompt.md'), 'utf8'); } catch {}
@@ -69,6 +69,17 @@ if (!isReviewer) {
     fs.writeFileSync(path.join(cwd, 'partial.txt'), 'lavoro parziale\\n');
     console.log('429 Too Many Requests: quota exceeded for this model');
     process.exit(1);
+  }
+  if (scenario === 'quota-then-ok' && record.model === 'model-a') {
+    fs.writeFileSync(path.join(cwd, 'partial.txt'), 'lavoro parziale\\n');
+    console.log('429 Too Many Requests: quota exceeded for this model');
+    process.exit(1);
+  }
+  if (scenario === 'slow-oc') {
+    await new Promise((resolve) => setTimeout(resolve, 30000));
+    fs.writeFileSync(path.join(cwd, 'ok.txt'), 'fatto');
+    console.log('lavoro completato');
+    process.exit(0);
   }
   if (scenario === 'fail') {
     console.log('errore simulato del programma cloud');
@@ -96,6 +107,7 @@ const colon = scenario.indexOf(':');
 const only = colon >= 0 ? scenario.slice(colon + 1) : null;
 const tasks = refs.map(function (ref) {
   const target = !only || only === ref;
+  if (kind === 'omit' && target) return null;
   if (kind === 'changes' && target) {
     return { ref: ref, verdict: 'changes', impacted: [2], learnings: ['nota di review'], issues: [
       { severity: 'blocking', file: 'ok.txt', problem: 'Mancano i controlli sul caso vuoto', fix: 'Aggiungi un controllo sul caso vuoto' },
@@ -109,7 +121,7 @@ const tasks = refs.map(function (ref) {
     ] };
   }
   return { ref: ref, verdict: 'approve', issues: [], learnings: ['approvato senza riserve'] };
-});
+}).filter(function (item) { return item !== null; });
 const fence = String.fromCharCode(96).repeat(3);
 console.log(fence + 'json');
 console.log(JSON.stringify({ tasks: tasks }, null, 2));
@@ -373,7 +385,7 @@ test('REQ-ALG-052/053: glob, esecutore del fix e diff di un file', () => {
   assert.equal(fileDiff(diff, 'mancante.txt'), '');
 });
 
-test('S-12: review con verdetto approve', async () => {
+test('S-12 REQ-REV-020 REQ-REV-026 REQ-REV-011 REQ-REV-023 REQ-REV-024 REQ-REV-029 REQ-REV-027 REQ-ALG-083: review con verdetto approve', async () => {
   ocEnv(process.cwd(), 'approve');
   const { root, wtRoot } = await project('s12');
   clearOc();
@@ -414,12 +426,22 @@ test('S-12: review con verdetto approve', async () => {
     assert.match(prompt, /### Esito dei gate/);
     assert.ok(!prompt.includes('## Scoperte'), 'REQ-REV-023: Scoperte escluse');
     assert.ok(prompt.includes('## Modalità\n\nbatch'), 'modalità batch dichiarata nel contesto');
+    assert.match(prompt, /- Titolo: Aggiungi totale/, 'REQ-REV-023: titolo nel contesto');
+    assert.match(prompt, /- File: ok\.txt/, 'REQ-REV-023: file nel contesto');
+    assert.match(prompt, /- Test: node check\.mjs/, 'REQ-REV-023: test nel contesto');
+    assert.ok(reviewer.cwd.endsWith(path.join('cart', '_feature')), `REQ-REV-024: cwd del reviewer nel worktree di integrazione: ${reviewer.cwd}`);
+    assert.match(developer.message, /Leggi il file \.relay-task\/prompt\.md ed esegui le istruzioni/,
+      'REQ-ALG-083: messaggio del developer sul prompt del worktree');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/001 \| running \|/, 'REQ-REV-011: task avviato dal passaggio cloud');
+    const gates = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'logs', '001', 'attempt-1.gates.log'), 'utf8');
+    assert.ok(gates.length > 0, 'REQ-REV-011: esito dei gate nel log del tentativo');
   } finally {
     clearOc();
   }
 });
 
-test('S-13: review con changes, fix task e impatto con test verde', async () => {
+test('S-13 REQ-ALG-040 REQ-ALG-043 REQ-ALG-055: review con changes, fix task e impatto con test verde', async () => {
   const { root } = await project('s13g');
   ocEnv(root, 'changes:cart/001');
   await fakeOpencode(root);
@@ -458,6 +480,10 @@ test('S-13: review con changes, fix task e impatto con test verde', async () => 
     assert.equal(origin.review_rounds, 1);
     assert.equal((await readTask(root, 'cart', '002.md')).status, 'approved');
     assert.equal((await readTask(root, 'cart', '004-fix-001.md')).status, 'todo');
+    // REQ-ALG-055: finché i fix sono aperti l'originale non rientra in review.
+    const dry = await jsonReview(root, config, { dryRun: true });
+    assert.deepEqual(dry.result.cloud, [], 'REQ-ALG-055: nessun lavoro cloud');
+    assert.equal(dry.result.batches.length, 0, 'REQ-ALG-055: l originale con fix aperti non entra nel lotto di review');
 
     const second = await jsonRun(root, config, { maxTasks: 1 });
     assert.equal(second.result.merged, 1);
@@ -474,7 +500,7 @@ test('S-13: review con changes, fix task e impatto con test verde', async () => 
   }
 });
 
-test('S-13: impatto con test rosso lascia needs_update', async () => {
+test('S-13 REQ-ALG-042: impatto con test rosso lascia needs_update', async () => {
   const { root } = await project('s13r');
   ocEnv(root, 'changes:cart/001');
   await fakeOpencode(root);
@@ -502,7 +528,7 @@ test('S-13: impatto con test rosso lascia needs_update', async () => {
   }
 });
 
-test('S-14: JSON non valido due volte', async () => {
+test('S-14 REQ-FMT-022: JSON non valido due volte', async () => {
   const { root } = await project('s14');
   ocEnv(root, 'invalid');
   await fakeOpencode(root);
@@ -525,7 +551,7 @@ test('S-14: JSON non valido due volte', async () => {
   }
 });
 
-test('S-15: quota finita, stato paused e ripresa', async () => {
+test('S-15 REQ-ALG-110 REQ-ALG-111 REQ-GIT-040: quota finita, stato paused e ripresa', async () => {
   const { root, wtRoot } = await project('s15');
   ocEnv(root, 'quota');
   await fakeOpencode(root);
@@ -549,6 +575,8 @@ test('S-15: quota finita, stato paused e ripresa', async () => {
     const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
     assert.ok(state.keys.quota_exhausted, 'REQ-ALG-110.6');
     assert.ok(existsSync(path.join(wtRoot, 'cart', '001')), 'worktree conservato per la ripresa');
+    const subjects = await gitOut(root, ['log', '--all', '--format=%s']);
+    assert.ok(subjects.includes('WIP task cart/001'), 'REQ-GIT-040: commit di lavoro interrotto');
 
     ocEnv(root, 'approve');
     const second = await jsonReview(root, config);
@@ -565,7 +593,7 @@ test('S-15: quota finita, stato paused e ripresa', async () => {
   }
 });
 
-test('S-16: task cloud che fallisce due volte va in needs_human', async () => {
+test('S-16 REQ-REV-012: task cloud che fallisce due volte va in needs_human', async () => {
   const { root, wtRoot } = await project('s16');
   ocEnv(root, 'fail');
   await fakeOpencode(root);
@@ -595,7 +623,7 @@ test('S-16: task cloud che fallisce due volte va in needs_human', async () => {
   }
 });
 
-test('S-17: secondo giro di review con changes va in needs_human', async () => {
+test('S-17 REQ-ALG-057: secondo giro di review con changes va in needs_human', async () => {
   const { root } = await project('s17');
   ocEnv(root, 'changes');
   await fakeOpencode(root);
@@ -683,7 +711,7 @@ test('REQ-REV-025: il reviewer modifica i file e le modifiche vengono annullate'
   }
 });
 
-test('REQ-REV-026: soli problemi minori valgono come approve', async () => {
+test('REQ-REV-026 REQ-REV-027: soli problemi minori valgono come approve', async () => {
   const { root } = await project('minorrev');
   ocEnv(root, 'minor');
   await fakeOpencode(root);
@@ -695,7 +723,8 @@ test('REQ-REV-026: soli problemi minori valgono come approve', async () => {
     assert.equal(result.approved, 1);
     assert.equal((await readTask(root, 'cart', '001.md')).status, 'approved');
     const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
-    assert.match(log, /\| cart\/001 \| review_minor \|/);
+    assert.match(log, /\| cart\/001 \| review_minor \|/, 'REQ-REV-027: riga nel LOG');
+    assert.match(log, /ok\.txt: Nome poco esplicito/, 'REQ-REV-027: il problema minor nel LOG');
     const verdict = (await events(root)).find((event) => event.event === 'review_verdict');
     assert.equal(verdict.verdict, 'changes');
     assert.equal(verdict.blocking, 0);
@@ -750,8 +779,137 @@ test('REQ-REV-002: opencode mancante termina con il codice 5', async () => {
   assert.match(String(failure.stderr), /OpenCode non trovato/);
 });
 
-test('REQ-CLI: uso errato di review', async () => {
+test('REQ-CLI-008: uso errato di review', async () => {
   const { root } = await project('usage');
   await assert.rejects(main(['review', '--only', 'tutto', '--root', root, '--json']), (error) => error.code === 'USAGE' && /only/.test(error.message));
   await assert.rejects(main(['review', '--max-tasks', 'x', '--root', root, '--json']), (error) => error.code === 'USAGE' && /max-tasks/.test(error.message));
+});
+
+test('REQ-REV-010: ordine del passaggio cloud paused, escalate, poi gli altri', async () => {
+  const { root } = await project('rev010');
+  ocEnv(root, 'approve');
+  await fakeOpencode(root);
+  try {
+    await feature(root, 'cart', [
+      { file: '001.md', id: 1, title: 'In coda', status: 'todo', executor: 'cloud', files: ['ok.txt'] },
+      { file: '002.md', id: 2, title: 'Riprova', status: 'escalate', executor: 'cloud', files: ['ok.txt'] },
+      { file: '003.md', id: 3, title: 'In pausa', status: 'paused', executor: 'cloud', files: ['ok.txt'] },
+    ]);
+    const config = fakeConfig(root);
+    const { result } = await jsonReview(root, config, { dryRun: true });
+    assert.deepEqual(result.cloud, ['cart/003', 'cart/002', 'cart/001'],
+      'REQ-REV-010: prima paused, poi escalate, poi gli altri');
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-013: quota sul primo modello, il pool passa al successivo', async () => {
+  const { root } = await project('rev013');
+  ocEnv(root, 'quota-then-ok');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Con pool', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    config.cloud.models.developer = 'model-a';
+    config.cloud.providerPool = ['model-b'];
+    const { result, exitCode } = await jsonReview(root, config);
+    assert.equal(result.cloud, 1);
+    assert.equal(result.approved, 1, 'secondo modello del pool');
+    assert.equal(result.quota, false, 'REQ-REV-013: nessuna interruzione per quota');
+    assert.equal(exitCode ?? 0, 0, 'REQ-REV-013: nessun codice di quota');
+    const developer = (await ocLog(root)).filter((entry) => entry.mode === 'developer');
+    assert.deepEqual(developer.map((entry) => entry.model), ['model-a', 'model-b'], 'REQ-REV-013: pool applicato');
+    const list = await events(root);
+    assert.ok(!list.some((event) => event.event === 'quota_interruption'), 'REQ-REV-013: nessuna pausa quota');
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'approved');
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-022: commit di merge nel LOG e diff dal primo genitore', async () => {
+  const { root, wtRoot } = await project('rev022');
+  ocEnv(root, 'approve');
+  await fakeOpencode(root);
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Locale prima', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const { result } = await jsonRun(root, config);
+    assert.equal(result.merged, 1, 'prima il ciclo locale');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    const merge = /\| cart\/001 \| merged \| Commit di merge ([0-9a-f]+)/.exec(log);
+    assert.ok(merge, 'REQ-REV-022: commit di merge registrato nel LOG');
+    const review = await jsonReview(root, config);
+    assert.equal(review.result.reviewed, 1);
+    const prompt = await fs.readFile(path.join(wtRoot, 'cart', '_feature', '.relay-task', 'review.md'), 'utf8');
+    assert.match(prompt, /### Diff/, 'REQ-REV-022: sezione diff');
+    assert.match(prompt, /\+fatto/, 'REQ-REV-022: contenuto reale del diff');
+    assert.ok(prompt.includes('b/ok.txt'), 'REQ-REV-022: file nel diff');
+    const diff = await gitOut(root, ['diff', `${merge[1]}^1`, merge[1]]);
+    assert.ok(diff.includes('+fatto'), 'REQ-REV-022: git diff <merge>^1 <merge>');
+  } finally {
+    clearOc();
+    await live.close();
+  }
+});
+
+test('REQ-REV-028: task mancante nel verdetto resta invariato', async () => {
+  const { root } = await project('rev028');
+  ocEnv(root, 'omit:cart/001');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [
+      { file: '001.md', id: 1, title: 'Mancante', status: 'merged', files: ['ok.txt'] },
+      { file: '002.md', id: 2, title: 'Presente', status: 'merged', files: ['ok.txt'] },
+    ]);
+    const config = fakeConfig(root);
+    const { result } = await jsonReview(root, config);
+    assert.equal(result.reviewed, 2, 'entrambi i task nel lotto');
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'merged', 'REQ-REV-028: stato invariato');
+    assert.equal((await readTask(root, 'cart', '002.md')).status, 'approved');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/001 \| verdict_missing \|/, 'REQ-REV-028: riga nel LOG');
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-030: interruzione durante il passaggio cloud esce con 130', async () => {
+  const { root } = await project('rev030');
+  ocEnv(root, 'slow-oc');
+  await fakeOpencode(root);
+  await fakePi(root);
+  const baseListeners = process.listeners('SIGINT');
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Lungo', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const running = jsonReview(root, config).catch((error) => ({ thrown: error }));
+    const deadline = Date.now() + 30000;
+    let started = false;
+    while (Date.now() < deadline && !started) {
+      const relay = process.listeners('SIGINT').filter((fn) => !baseListeners.includes(fn));
+      const entries = await ocLog(root);
+      started = relay.length >= 1 && entries.some((entry) => entry.mode === 'developer');
+      if (!started) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(started, 'REQ-REV-030: il passaggio cloud è partito e il handler è installato');
+    const relay = process.listeners('SIGINT').filter((fn) => !baseListeners.includes(fn));
+    process.removeAllListeners('SIGINT');
+    for (const fn of relay) process.on('SIGINT', fn);
+    process.emit('SIGINT');
+    const { result, exitCode, thrown } = await running;
+    assert.ok(!thrown, thrown?.message);
+    assert.equal(result.reason, 'interrupted', 'REQ-REV-030: passaggio interrotto');
+    assert.equal(exitCode, 130, 'REQ-REV-030: codice di uscita 130');
+  } finally {
+    process.removeAllListeners('SIGINT');
+    for (const fn of baseListeners) process.on('SIGINT', fn);
+    clearOc();
+  }
 });

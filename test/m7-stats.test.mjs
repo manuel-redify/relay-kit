@@ -408,7 +408,7 @@ test('REQ-APP-006/REQ-STS-012: approve scrive LOG.md e l\'evento approved', asyn
 
 // ---- scenario ----
 
-test('S-22: stats con metriche, baseline e allarme', async () => {
+test('S-22 REQ-STS-040/REQ-STS-042: stats con metriche, baseline e allarme', async () => {
   const root = await tempDir('s22');
   await seed(root, windowEvents());
   const summary = path.join(root, 'summary.json');

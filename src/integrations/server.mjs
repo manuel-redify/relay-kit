@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnLine, killTree } from './spawn.mjs';
 import { filteredEnv } from './env.mjs';
+import { logExternal, logExternalStart } from '../cli/verbose.mjs';
+import { serverStartFailed, serverStoppedEarly, serverNotReady, serverNoModels, serverNoExe } from '../cli/messages.mjs';
 
 const environment = (message) => Object.assign(new Error(message), { code: 'ENVIRONMENT' });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -43,7 +45,7 @@ export async function listModels(baseUrl) {
 
 export function serverStartCommand(config) {
   const server = config.local?.server ?? {};
-  if (!server.exe) return 'configura local.server.exe in .relay/config.json';
+  if (!server.exe) return serverNoExe;
   return [server.exe, ...(server.args ?? [])].join(' ');
 }
 
@@ -55,30 +57,33 @@ export async function startServer(config) {
     stdio: ['ignore', 'ignore', 'ignore'],
     windowsHide: true,
   });
+  logExternalStart(serverStartCommand(config));
   let spawnError = null;
   child.on('error', (error) => { spawnError = error; });
   const deadline = Date.now() + (server.startTimeoutSeconds ?? 300) * 1000;
   while (Date.now() < deadline) {
-    if (spawnError) throw environment(`Avvio del server non riuscito: ${spawnError.message}. Comando: ${serverStartCommand(config)}`);
+    if (spawnError) throw environment(serverStartFailed(spawnError.message, serverStartCommand(config)));
     if (child.exitCode !== null) {
-      throw environment(`Il server si è fermato subito dopo l'avvio (codice ${child.exitCode}). Comando: ${serverStartCommand(config)}`);
+      throw environment(serverStoppedEarly(child.exitCode, serverStartCommand(config)));
     }
     if (await checkServer(server.baseUrl)) return child;
     await sleep(500);
   }
   await killTree(child);
-  throw environment(`Il server non è pronto entro ${server.startTimeoutSeconds}s. Comando: ${serverStartCommand(config)}`);
+  throw environment(serverNotReady(server.startTimeoutSeconds, serverStartCommand(config)));
 }
 
 // REQ-RUN-004: relay ferma solo il server che ha avviato lui.
 export async function stopServer(child) {
   if (!child || child.exitCode !== null) return;
+  const started = Date.now();
   await killTree(child);
   await new Promise((resolve) => {
     if (child.exitCode !== null) return resolve();
     child.once('close', resolve);
     setTimeout(resolve, 5000);
   });
+  logExternal(child.spawnargs?.join(' ') ?? 'server locale', (Date.now() - started) / 1000, child.exitCode);
 }
 
 // REQ-RUN-002.5: local.modelId, oppure il primo id di /models se è auto.
@@ -86,7 +91,7 @@ export async function resolveModelId(config, models) {
   const wanted = config.local?.modelId;
   if (wanted && wanted !== 'auto') return wanted;
   const id = models?.[0]?.id;
-  if (!id) throw environment('Il server non elenca modelli: imposta local.modelId in .relay/config.json.');
+  if (!id) throw environment(serverNoModels);
   return id;
 }
 

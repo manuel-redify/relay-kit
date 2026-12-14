@@ -113,3 +113,221 @@ export const statsTable=(value)=>{
   if(value.alarm)rows.push(statsAlarm(value.alarm));
   return rows.join('\n');
 };
+
+// --- M8: messaggi dei moduli core, integrations e map (REQ-NFR-005) ---
+export const frontmatterMissing=(file)=>`Frontmatter YAML mancante: ${file}`;
+export const frontmatterInvalid=(file,message)=>`YAML non valido in ${file}: ${message}`;
+export const invalidConfig=(file,message)=>`Configurazione JSON non valida: ${file}: ${message}`;
+export const rootNotFound='Cartella principale non trovata: esegui relay init.';
+export const lockBusy=(name)=>`Blocco occupato: ${name}`;
+export const unknownPlaceholder=(key)=>`Segnaposto sconosciuto nel modello: {{${key}}}`;
+export const roleMissing=(role)=>`File di ruolo non trovato: roles/${role}.md`;
+export const initNotGit='La cartella non è un repository git con almeno un commit.';
+export const plannerStartFailed=(message)=>`Avvio del planner non riuscito: ${message}`;
+export const unknownCommand='Comando sconosciuto.';
+export const invalidPackageJson=(root,message)=>`package.json non valido in ${root}: ${message}`;
+export const gitCommitFailed=(output)=>`Commit non riuscito: ${output}`;
+export const gitBranchFailed=(output)=>`Branch della feature non creato: ${output}`;
+export const gitIntegrationWorktreeFailed=(output)=>`Worktree di integrazione non creato: ${output}`;
+export const gitTaskWorktreeFailed=(output)=>`Worktree del task non creato: ${output}`;
+export const gitMergeFailed=(output)=>`Merge non riuscito: ${output}`;
+export const installFailed=(manager,code)=>`${manager} install è terminato con il codice ${code}`;
+export const agentsTruncated=(limit)=>`AGENTS.md oltre ${limit} token: testo troncato.`;
+export const gitNotStarted=(message)=>`Git non avviato: ${message}`;
+export const gitFailed=(args,output)=>`Git non riuscito (git ${args}): ${output}`;
+export const unknownConfigKey=(key,file)=>`Chiave sconosciuta ${key} in ${file}`;
+export const gitNotFound=(message)=>`Git non trovato: installa git 2.30 o superiore. ${message}`;
+export const gitMissing='Git non trovato: installa git 2.30 o superiore e rilancia il comando.';
+export const gitTooOld=(version)=>`Git troppo vecchio: serve la versione 2.30 o superiore. Trovata: ${version}`;
+export const gitNotARepo='La cartella non è un repository git: esegui git init e relay init.';
+export const gitDetachedHead='Testa staccata: passa al ramo principale prima di eseguire relay run.';
+export const commandFailed=(manager,message)=>`${manager} non riuscito: ${message}`;
+export const opencodeMissing=(command,code)=>`OpenCode non trovato: installa opencode o imposta cloud.opencodeCommand. "${command} --version" ha terminato con il codice ${code ?? 'nullo'}.`;
+export const opencodeStartFailed=(message)=>`OpenCode non avviato: ${message}`;
+export const serverStartFailed=(message,command)=>`Avvio del server non riuscito: ${message}. Comando: ${command}`;
+export const serverStoppedEarly=(code,command)=>`Il server si è fermato subito dopo l'avvio (codice ${code}). Comando: ${command}`;
+export const serverNotReady=(seconds,command)=>`Il server non è pronto entro ${seconds}s. Comando: ${command}`;
+export const serverNoModels='Il server non elenca modelli: imposta local.modelId in .relay/config.json.';
+export const serverNoExe='configura local.server.exe in .relay/config.json';
+
+// --- M8: motivi di eseguibilità e azioni richieste (REQ-NFR-005, REQ-NXT-002) ---
+export const reasonNotExecutable='stato non eseguibile';
+export const reasonNotCloud='stato o executor non cloud';
+export const reasonNotLocal='executor non locale';
+export const reasonNeedsHuman='richiede intervento umano';
+export const reasonDepsUnsatisfied='dipendenze non soddisfatte';
+export const reasonPlanNotApproved='piano non approvato';
+export const reasonBacklogFull='backlog pieno';
+export const reasonQueueEmpty='coda vuota';
+export const reasonNoCondition='nessuna condizione soddisfatta';
+export const actionFixValidation='Correggi gli errori di validazione';
+export const actionApproveMaster='Approva il masterplan';
+export const actionApprovePlan='Approva il piano';
+export const actionResumeTask='Intervieni sul task';
+export const actionCloseFeature='Chiudi la feature';
+export const actionReadReport='Leggi il report e approva i learnings';
+export const actionFinishMerge='Fai il merge e termina la chiusura';
+export const actionBacklogFull='Backlog di review pieno';
+export const actionRunCloud='Esegui il passaggio cloud';
+export const actionRunLocal='Esegui il ciclo locale';
+export const actionWaitCloud='In attesa del passaggio cloud';
+export const actionPlanFeature='Pianifica la feature';
+export const actionClosePrd='Chiudi il PRD';
+export const actionNone='Nessuna azione richiesta';
+
+// --- M8: messaggi del validatore (REQ-NFR-005, REQ-VAL-002) ---
+export const validatorMessages = {
+  testCmdMissing: 'test_cmd obbligatorio',
+  testCmdChars: 'test_cmd contiene caratteri non ammessi',
+  testCmdDenied: 'test_cmd contiene una parola non ammessa',
+  testCmdPrefix: 'test_cmd non inizia con un prefisso ammesso',
+  unknownKey: (key) => `chiave sconosciuta: ${key}`,
+  invalidJson: (message) => `JSON non valido: ${message}`,
+  invalidYaml: (message) => `YAML non valido: ${message}`,
+  badPrdSlug: 'prd deve essere uno slug',
+  masterplanIncomplete: 'masterplan incompleto',
+  featureSlugIssue: (slug) => `slug feature duplicato o mancante: ${slug}`,
+  unknownFeatureDep: (slug) => `dipendenza feature inesistente: ${slug}`,
+  featureCycle: 'ciclo nelle dipendenze delle feature',
+  planFolderMismatch: 'feature non coincide con la cartella',
+  planIncomplete: 'piano incompleto',
+  duplicateAc: (id) => `criterio duplicato: ${id}`,
+  invalidAc: (id) => `criterio non valido: ${id}`,
+  fileNameMismatch: 'id nel nome non coincide con il frontmatter',
+  duplicateTaskId: 'id task duplicato',
+  taskFolderMismatch: 'feature non coincide',
+  invalidTaskFields: 'campi task obbligatori non validi',
+  filesRequired: 'files obbligatorio',
+  relativePathRequired: 'percorso file non relativo',
+  tooManyLocalFiles: 'troppi file per task locale',
+  localTaskTooLong: 'task locale oltre il limite di token',
+  cloudTaskTooLong: 'task cloud oltre il limite di token',
+  sectionMissing: 'sezione obbligatoria mancante',
+  sectionEmpty: 'sezione obbligatoria vuota',
+  objectiveTooLong: 'Obiettivo oltre 300 caratteri',
+  runningNeedsLease: 'running richiede lease',
+  leaseOnNotRunning: 'lease presente su task non running',
+  needsUpdateRestore: 'needs_update richiede restore_status',
+  fixReviewNeedsOrigin: 'fix review richiede origin',
+  unknownTaskDep: 'dipendenza task inesistente',
+  taskCycle: 'ciclo nelle dipendenze dei task',
+  acNotCovered: (id) => `criterio ${id} non coperto`,
+  multipleActive: 'più di una feature attiva',
+};
+
+// --- M8: errori dei JSON dei modelli (REQ-NFR-005, REQ-FMT-021/022) ---
+export const jsonMissing='Nessun oggetto JSON nella risposta';
+export const jsonInvalid=(message)=>`JSON non valido: ${message}`;
+export const verdictNotObject='il verdetto deve essere un oggetto';
+export const verdictTasksRequired='tasks deve essere una lista non vuota';
+export const verdictLabelMissing='(riferimento mancante)';
+export const verdictItemErrors = {
+  refMissing: (label) => `${label}: ref mancante`,
+  verdictInvalid: (label) => `${label}: verdict non valido`,
+  issuesList: (label) => `${label}: issues deve essere una lista`,
+  changesNeedsIssue: (label) => `${label}: changes richiede almeno un problema`,
+  severityInvalid: (label) => `${label}: severity non valida`,
+  impactedList: (label) => `${label}: impacted deve essere una lista`,
+  learningsList: (label) => `${label}: learnings deve essere una lista`,
+};
+export const finalVerdictNotObject='Il verdetto deve essere un oggetto';
+export const finalVerdictErrors = {
+  verdictInvalid: 'verdict non valido',
+  issuesList: 'issues deve essere una lista',
+  changesNeedsIssue: 'changes richiede almeno un problema',
+  severityInvalid: 'severity non valida',
+  testQualityList: 'test_quality deve essere una lista',
+  learningsList: 'learnings deve essere una lista',
+};
+export const finalVerdictInvalid=(error)=>`Verdetto finale non valido: ${error}`;
+export const distillNotObject='Il risultato deve essere un oggetto';
+export const distillItemsList='items deve essere una lista';
+export const distillItemsRange=(count)=>`items deve avere da 3 a 10 voci: ${count}`;
+export const distillItemNoText='voce senza text';
+export const distillDestinationInvalid=(value)=>`destination non valida: ${value}`;
+export const distillInvalid=(error)=>`Distillazione non valida dopo due tentativi: lista vuota. ${error}`;
+
+// --- M8: canali di notifica (REQ-NTF-002/007, REQ-NFR-005) ---
+export const consolePrefix=(text)=>`[relay] ${text}`;
+export function notifyCatalog(){
+  return {
+    masterplan_approval: ['Masterplan da approvare', 'relay approve'],
+    plan_approval: ['Piano da approvare', 'relay approve'],
+    backlog_full: ['Backlog di review pieno', 'relay review'],
+    waiting_cloud: ['In attesa del passaggio cloud', 'relay review'],
+    task_escalated: ['Task passato al cloud', 'relay review'],
+    needs_human: ['Task che richiede il tuo intervento', 'relay resume'],
+    quota_exhausted: ['Quota cloud finita. Lavoro salvato', 'relay review'],
+    server_down: ['Server locale non raggiungibile', ''],
+    review_parse_error: ['Verdetto non valido. Task invariati', 'relay review'],
+    feature_ready_to_close: ['Feature pronta per la chiusura', 'relay close'],
+    feature_closing_ready: ['Report pronto: leggi e approva', 'relay close'],
+    close_conflict: ['Conflitto con il ramo di base', 'Risolvi a mano nel worktree'],
+    model_below_expectations: ['Modello locale sotto le attese', 'Riesegui il benchmark'],
+  };
+}
+
+// --- M8: comandi esterni con --verbose (REQ-NFR-007) ---
+export const externalCommand=(command,seconds,code)=>`[relay] comando esterno: ${command} — ${seconds}s, codice ${code}`;
+export const externalStarted=(command)=>`[relay] comando esterno avviato: ${command}`;
+export const externalFailed=(command,message)=>`[relay] comando esterno non riuscito: ${command} — ${message}`;
+export const verboseNote=(text)=>`[relay] ${text}`;
+
+// --- M8: avvisi e righe di stampa condivise (REQ-NFR-005, REQ-CLI-004) ---
+export const warning=(text)=>`[relay] Avviso: ${text}`;
+export const issueLabel=(level,color)=>level==='error'?paint('ERRORE','red',color):paint('AVVISO','yellow',color);
+export const issueLine=(issue,color)=>`${issueLabel(issue.level,color)} ${issue.file}: ${issue.message}`;
+export const totalsLine=(errors,warnings)=>`Totale: ${errors} errori, ${warnings} avvisi`;
+
+// --- M8: colore (REQ-CLI-005) ---
+const ANSI={red:'\u001b[31m',yellow:'\u001b[33m',reset:'\u001b[0m'};
+export function shouldColor({isTTY=false,noColor=false,env={}}={}){
+  return Boolean(isTTY)&&!noColor&&!env.NO_COLOR;
+}
+export function paint(text,name,enabled){return enabled?`${ANSI[name]}${text}${ANSI.reset}`:text;}
+
+// --- M8: riepilogo di status (REQ-STA-001/002) ---
+export const statusPrd=(prd,closed,total)=>`PRD ${prd}: ${closed}/${total} feature chiuse`;
+export const statusFeature=(value)=>`${value.slug}: ${value.phase} — ${value.tasks} — bloccati ${value.blocked} — backlog di review ${value.backlog}`;
+export const statusCounts=(counts)=>Object.entries(counts).map(([state,count])=>`${count} ${state}`).join(', ')||'nessun task';
+export const statusValidation=(errors,warnings)=>`Validazione: ${errors} errori, ${warnings} avvisi`;
+export const statusActions='Azioni richieste:';
+export const statusAction=(action)=>`- ${action.text}${action.command?` — ${action.command}`:''}`;
+
+// --- M8: next (REQ-NXT-002/003) ---
+export const nextNothing=(reason)=>`Nessun task eseguibile: ${reason}`;
+export const nextNothingGeneric='Nessun task eseguibile';
+const KEY_LABELS={fix:'fix',priority:'priorità task',dependents:'dipendenti non approved',feature:'priorità feature',id:'id'};
+export const formatOrderKey=(key)=>key?Object.entries(key).map(([name,value])=>`${KEY_LABELS[name]??name}=${value}`).join(', '):'-';
+export const nextExplainLine=(row)=>row.executable
+  ? `${row.ref} — eseguibile — chiave di ordinamento: ${formatOrderKey(row.key)}`
+  : `${row.ref} — non eseguibile: ${row.reasons.join(', ')}`;
+
+// --- M8: init (REQ-INIT-002..009) ---
+export const initCreated=(created)=>['Creato:',...created.map((item)=>`- ${item}`)].join('\n');
+export const initManager=(manager)=>`Gestore di pacchetti: ${manager}`;
+export const initGates=(gates)=>{
+  const rows=Object.entries(gates||{}).filter(([,value])=>typeof value==='string'&&value.trim());
+  return ['Gate rilevati:',...(rows.length?rows.map(([name,value])=>`- ${name}: ${value}`):['- nessuno'])].join('\n');
+};
+export const initNoAgents='AVVISO: AGENTS.md non esiste: crealo e traccialo in git (relay non lo crea).';
+export const initNext='Prossimo passo: relay plan-prd <file>';
+export const initSummary=(value)=>[initCreated(value.created),initManager(value.manager),initGates(value.gates),value.agentsMd?null:initNoAgents,initNext].filter(Boolean).join('\n');
+
+// --- M8: approve (REQ-APP-001..007) ---
+export const featureNotFound=(slug)=>`Feature non trovata: ${slug}`;
+export const taskNotFound=(ref)=>`Task non trovato: ${ref}`;
+export const resumeMissing='Argomento mancante. Usa: relay resume <feature>/<id>';
+export const taskNoHuman=(ref)=>`Il task ${ref} non richiede intervento umano. Usa --force.`;
+export const approveMissing='Argomento mancante. Usa: relay approve <slug>';
+export const approveAmbiguous=(slug)=>`Lo slug ${slug} è sia un masterplan sia una feature: usa un altro nome.`;
+export const approveMasterExists='Masterplan già approvato.';
+export const approveMasterNoFeatures='Il masterplan deve avere almeno una feature.';
+export const approveMasterInvalid='Il masterplan non è valido: esegui relay validate.';
+export const approveMasterDone=(prd)=>`Masterplan approvato: ${prd}`;
+export const approvePlanExists='Piano già approvato.';
+export const approvePlanInvalid='Il piano non è valido: esegui relay validate.';
+export const approveMasterNotApproved='Il masterplan non è approvato.';
+export const approveDependencyOpen=(dep)=>`La feature dipendente ${dep} non è chiusa.`;
+export const approveActiveExists='Esiste già una feature attiva. Usa --force per continuare.';
+export const approvePlanDone=(slug)=>`Piano approvato: ${slug}`;

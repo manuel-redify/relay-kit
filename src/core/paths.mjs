@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { rootNotFound } from '../cli/messages.mjs';
 
 export function findRoot(start = process.cwd(), explicit) {
   if (explicit) return path.resolve(explicit);
@@ -8,7 +9,7 @@ export function findRoot(start = process.cwd(), explicit) {
     if (fs.existsSync(path.join(current, '.relay'))) return current;
     if (fs.existsSync(path.join(current, '.git'))) return current;
     const parent = path.dirname(current);
-    if (parent === current) throw Object.assign(new Error('Cartella principale non trovata: esegui relay init.'), { code: 'ENVIRONMENT' });
+    if (parent === current) throw Object.assign(new Error(rootNotFound), { code: 'ENVIRONMENT' });
     current = parent;
   }
 }

@@ -344,7 +344,7 @@ async function approvePhase(root, config, feature, opts) {
     await writeAtomic(knowledgeFile, `${text}${knowledgeLines.join('\n')}\n`);
   }
   if (agentsText !== null) await writeAtomic(agentsFile, agentsText);
-  if (warning) console.error(`[relay] Avviso: ${warning}`);
+  if (warning) console.error(M.warning(warning));
 
   // REQ-CLS-074: commit sul branch della feature nel worktree di integrazione.
   await withLock(root, feature.slug, () =>

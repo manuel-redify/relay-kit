@@ -12,6 +12,7 @@ import { parseFrontmatter } from '../core/frontmatter.mjs';
 import { readMasters } from '../core/masterplan.mjs';
 import { scan, isSource } from '../map/scan.mjs';
 import { mapCommand } from './map.mjs';
+import { logExternal, logExternalStart } from './verbose.mjs';
 import * as M from './messages.mjs';
 
 const NESSUNO = 'nessuno';
@@ -68,9 +69,11 @@ function launchPlanner(root, config, promptFile) {
     .replaceAll('{promptFile}', promptFile)
     .replaceAll('{cwd}', root);
   return new Promise((resolve, reject) => {
+    logExternalStart(command);
+    const started = Date.now();
     const child = spawn(command, { cwd: root, shell: true, stdio: 'inherit' });
-    child.on('error', (error) => reject(Object.assign(new Error(`Avvio del planner non riuscito: ${error.message}`), { code: 'ENVIRONMENT' })));
-    child.on('close', (code) => resolve(code ?? 0));
+    child.on('error', (error) => reject(Object.assign(new Error(M.plannerStartFailed(error.message)), { code: 'ENVIRONMENT' })));
+    child.on('close', (code) => { logExternal(command, (Date.now() - started) / 1000, code ?? 0); resolve(code ?? 0); });
   });
 }
 
@@ -80,7 +83,7 @@ async function deliver(root, config, opts, command, slug, text) {
   await writeAtomic(promptFile, text);
   let mode = opts.mode ?? 'print';
   if (mode === 'interactive' && !config.cloud?.plannerCommand) {
-    console.error(`[relay] Avviso: ${M.planNoPlanner}`);
+    console.error(M.warning(M.planNoPlanner));
     mode = 'print';
   }
   const exitCode = mode === 'interactive' ? await launchPlanner(root, config, promptFile) : 0;
@@ -88,25 +91,17 @@ async function deliver(root, config, opts, command, slug, text) {
 }
 
 function report(result, opts) {
+  const color = M.shouldColor({ isTTY: process.stdout.isTTY, noColor: !!opts['no-color'], env: process.env });
   if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
   if (result.unchanged) { console.log(M.planUnchanged); return; }
-  if (result.map && !result.map.ok) console.error(`[relay] Avviso: ${M.planMapFailed(result.map.error)}`);
-  for (const warning of result.warnings || []) console.error(`[relay] Avviso: ${warning}`);
-  console.log(M.planPromptWritten(result.promptFile));
-  if (!result.session) {
-    console.log('');
-    console.log('Per usarlo in OpenCode:');
-    console.log('1. Apri una sessione di OpenCode nella cartella principale del progetto.');
-    console.log('2. Chiedi di leggere il file indicato sopra e di seguire le sue istruzioni.');
-    console.log(`3. Al termine esegui: ${result.validate}`);
-    console.log(`4. Poi esegui: ${result.approve}`);
-    return;
-  }
-  if (result.exitCode) console.error(`[relay] Avviso: ${M.planSessionFailed(result.exitCode)}`);
-  for (const issue of result.validation) console.log(`${issue.level === 'error' ? 'ERRORE' : 'AVVISO'} ${issue.file}: ${issue.message}`);
+  if (result.map && !result.map.ok) console.error(M.warning(M.planMapFailed(result.map.error)));
+  for (const warning of result.warnings || []) console.error(M.warning(warning));
+  if (!result.session) { console.log(M.planPrintInstructions(result.promptFile, result.validate, result.approve)); return; }
+  if (result.exitCode) console.error(M.warning(M.planSessionFailed(result.exitCode)));
+  for (const issue of result.validation) console.log(M.issueLine(issue, color));
   const errors = result.validation.filter((issue) => issue.level === 'error').length;
   const warnings = result.validation.filter((issue) => issue.level === 'warning').length;
-  console.log(`Totale: ${errors} errori, ${warnings} avvisi`);
+  console.log(M.totalsLine(errors, warnings));
   console.log(result.approve);
 }
 

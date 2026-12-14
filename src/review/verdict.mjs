@@ -1,4 +1,6 @@
-// REQ-FMT-020: il JSON viene dal primo blocco ```json, in caso contrario dal primo oggetto bilanciato.
+// REQ-FMT-020: il JSON viene dal primeiro blocco ```json, in caso contrario dal primo oggetto bilanciato.
+import { jsonMissing, jsonInvalid, verdictNotObject, verdictTasksRequired, verdictLabelMissing, verdictItemErrors } from '../cli/messages.mjs';
+
 export function extractJson(text) {
   const source = String(text ?? '');
   const fence = /```json\s*([\s\S]*?)```/i.exec(source);
@@ -33,19 +35,19 @@ function balancedObject(text) {
 // Regole dell'appendice B.2.
 export function validateVerdict(data) {
   const errors = [];
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return ['il verdetto deve essere un oggetto'];
-  if (!Array.isArray(data.tasks) || !data.tasks.length) return ['tasks deve essere una lista non vuota'];
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return [verdictNotObject];
+  if (!Array.isArray(data.tasks) || !data.tasks.length) return [verdictTasksRequired];
   for (const item of data.tasks) {
-    const label = typeof item?.ref === 'string' && item.ref ? item.ref : '(riferimento mancante)';
-    if (typeof item?.ref !== 'string' || !item.ref.trim()) errors.push(`${label}: ref mancante`);
-    if (!['approve', 'changes'].includes(item?.verdict)) errors.push(`${label}: verdict non valido`);
-    if (!Array.isArray(item?.issues)) errors.push(`${label}: issues deve essere una lista`);
-    else if (item.verdict === 'changes' && !item.issues.length) errors.push(`${label}: changes richiede almeno un problema`);
+    const label = typeof item?.ref === 'string' && item.ref ? item.ref : verdictLabelMissing;
+    if (typeof item?.ref !== 'string' || !item.ref.trim()) errors.push(verdictItemErrors.refMissing(label));
+    if (!['approve', 'changes'].includes(item?.verdict)) errors.push(verdictItemErrors.verdictInvalid(label));
+    if (!Array.isArray(item?.issues)) errors.push(verdictItemErrors.issuesList(label));
+    else if (item.verdict === 'changes' && !item.issues.length) errors.push(verdictItemErrors.changesNeedsIssue(label));
     for (const issue of Array.isArray(item?.issues) ? item.issues : []) {
-      if (!['blocking', 'minor'].includes(issue?.severity)) errors.push(`${label}: severity non valida`);
+      if (!['blocking', 'minor'].includes(issue?.severity)) errors.push(verdictItemErrors.severityInvalid(label));
     }
-    if (item?.impacted !== undefined && !Array.isArray(item.impacted)) errors.push(`${label}: impacted deve essere una lista`);
-    if (item?.learnings !== undefined && !Array.isArray(item.learnings)) errors.push(`${label}: learnings deve essere una lista`);
+    if (item?.impacted !== undefined && !Array.isArray(item.impacted)) errors.push(verdictItemErrors.impactedList(label));
+    if (item?.learnings !== undefined && !Array.isArray(item.learnings)) errors.push(verdictItemErrors.learningsList(label));
   }
   return errors;
 }
@@ -53,10 +55,10 @@ export function validateVerdict(data) {
 // REQ-FMT-021/022: estrazione e validazione in un solo passaggio.
 export function parseVerdict(text) {
   const raw = extractJson(text);
-  if (raw === null) return { ok: false, error: 'Nessun oggetto JSON nella risposta' };
+  if (raw === null) return { ok: false, error: jsonMissing };
   let data;
   try { data = JSON.parse(raw); }
-  catch (error) { return { ok: false, error: `JSON non valido: ${error.message}` }; }
+  catch (error) { return { ok: false, error: jsonInvalid(error.message) }; }
   const errors = validateVerdict(data);
   if (errors.length) return { ok: false, error: errors.join('; ') };
   return { ok: true, verdict: data };

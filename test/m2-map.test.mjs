@@ -345,7 +345,7 @@ test('REQ-MAP-047/REQ-NFR-002: relay map termina in meno di 5 secondi con 700 fi
   assert.ok(estimateTokens(text) <= 8000);
 });
 
-test('S-25: map su progetto Next.js e progetto Python con provider generic', async () => {
+test('S-25 REQ-MAP-030/REQ-MAP-031: map su progetto Next.js e progetto Python con provider generic', async () => {
   const next = await nextFixture();
   const python = await pythonFixture();
   await capture(() => mapCommand(next, CONFIG, undefined, [], {}));

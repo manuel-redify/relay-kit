@@ -15,6 +15,8 @@ import { filteredEnv } from '../src/integrations/env.mjs';
 import { checkServer } from '../src/integrations/server.mjs';
 import { takeLease, leaseExpired } from '../src/runner/lease.mjs';
 import { replaceField, parseFrontmatter } from '../src/core/frontmatter.mjs';
+import * as git from '../src/integrations/git.mjs';
+import { reviewCommand } from '../src/cli/review.mjs';
 
 const exec = promisify(execFile);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -70,6 +72,15 @@ if (scenario === 'slow') {
   put('ok.txt', 'fatto');
   if (fs.existsSync(path.join(cwd, '.gate'))) { try { fs.unlinkSync(path.join(cwd, 'broken.txt')); } catch {} }
   else { put('.gate', '1'); put('broken.txt', 'rotto'); }
+} else if (scenario === 'silent-fail') {
+  put('ok.txt', 'fatto');
+  console.log('errore senza messaggio dell assistente');
+  process.exit(1);
+} else if (scenario === 'conn-refused') {
+  put('.started', '');
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  console.log('Error: connect ECONNREFUSED 127.0.0.1:9 (fetch failed)');
+  process.exit(1);
 }
 console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', usage: { input: 11, output: 6, cacheRead: 2 } } }));
 console.log(JSON.stringify({ type: 'turn_end' }));
@@ -268,7 +279,7 @@ test('REQ-RUN-046: dry-run stampa il piano senza effetti', async () => {
   assert.ok(!branches.includes('feature/cart'), 'nessun branch creato');
 });
 
-test('REQ-CLI: --max-tasks non valido è un errore di uso', async () => {
+test('REQ-CLI-008: --max-tasks non valido è un errore di uso', async () => {
   const { root } = await project('usage');
   await assert.rejects(main(['run', '--max-tasks', 'x', '--root', root, '--json']), (error) => error.code === 'USAGE' && /max-tasks/.test(error.message));
 });
@@ -300,7 +311,7 @@ test('REQ-RUN-002/003/004: server avviato, models.json scritto, server fermato',
   assert.equal(up, false, 'server spento alla fine del comando');
 });
 
-test('S-04: run con 3 task e una dipendenza', async () => {
+test('S-04 REQ-RUN-040/REQ-STS-013: run con 3 task e una dipendenza', async () => {
   process.env.FAKE_SCENARIO = 'ok';
   const { root, wtRoot } = await project('s04');
   await fakePi(root);
@@ -348,7 +359,7 @@ test('S-04: run con 3 task e una dipendenza', async () => {
   }
 });
 
-test('S-05: run con successo al secondo tentativo', async () => {
+test('S-05 REQ-RUN-030/REQ-RUN-031: run con successo al secondo tentativo', async () => {
   process.env.FAKE_SCENARIO = 'fail-once';
   const { root } = await project('s05');
   await fakePi(root);
@@ -376,7 +387,7 @@ test('S-05: run con successo al secondo tentativo', async () => {
   }
 });
 
-test('S-06: run con escalation dopo 3 tentativi falliti', async () => {
+test('S-06 REQ-RUN-043/REQ-RUN-030: run con escalation dopo 3 tentativi falliti', async () => {
   process.env.FAKE_SCENARIO = 'always-fail';
   const { root, wtRoot } = await project('s06');
   await fakePi(root);
@@ -407,7 +418,7 @@ test('S-06: run con escalation dopo 3 tentativi falliti', async () => {
   }
 });
 
-test('S-07: run con conflitto di merge', async () => {
+test('S-07 REQ-RUN-041/REQ-GIT-030: run con conflitto di merge', async () => {
   process.env.FAKE_SCENARIO = 'conflict';
   const { root, wtRoot } = await project('s07');
   await fakePi(root);
@@ -443,7 +454,7 @@ test('S-07: run con conflitto di merge', async () => {
   }
 });
 
-test('S-08: run con gate di integrazione rosso', async () => {
+test('S-08 REQ-RUN-042/REQ-GIT-031: run con gate di integrazione rosso', async () => {
   process.env.FAKE_SCENARIO = 'break-integration';
   const { root, wtRoot } = await project('s08');
   await fakePi(root);
@@ -467,7 +478,7 @@ test('S-08: run con gate di integrazione rosso', async () => {
   }
 });
 
-test('S-09: run con backlog pieno e notifica una sola volta', async () => {
+test('S-09 REQ-ALG-031/REQ-NTF-006: run con backlog pieno e notifica una sola volta', async () => {
   const { root } = await project('s09');
   await fakePi(root);
   const live = await startFakeServer();
@@ -494,7 +505,7 @@ test('S-09: run con backlog pieno e notifica una sola volta', async () => {
   }
 });
 
-test('S-10: run con server non disponibile', async () => {
+test('S-10 REQ-RUN-012: run con server non disponibile', async () => {
   const { root } = await project('s10');
   await fakePi(root);
   const port = await freePort();
@@ -525,7 +536,7 @@ test('S-10: run con server non disponibile', async () => {
   assert.match(String(failure.stderr), /Server locale non raggiungibile/);
 });
 
-test('S-11: run interrotto ripristina il task', async () => {
+test('S-11 REQ-RUN-044 REQ-SEC-002: run interrotto ripristina il task', async () => {
   process.env.FAKE_SCENARIO = 'slow';
   const { root, wtRoot } = await project('s11a');
   await fakePi(root);
@@ -556,6 +567,7 @@ test('S-11: run interrotto ripristina il task', async () => {
     assert.equal(data.status, 'todo');
     assert.equal(data.lease ?? null, null);
     assert.equal(data.attempts ?? 0, 0);
+    assert.ok(!existsSync(path.join(root, '.started')), 'REQ-SEC-002: Pi non gira nella cartella principale');
     const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
     assert.match(log, /interrupted/);
     assert.equal((await events(root)).filter((e) => e.event === 'attempt').length, 0, 'tentativo non contato');
@@ -569,7 +581,7 @@ test('S-11: run interrotto ripristina il task', async () => {
   }
 });
 
-test('S-11: recupero del lease al prossimo avvio', async () => {
+test('S-11 REQ-ALG-062/REQ-ALG-063 REQ-ERR-003: recupero del lease al prossimo avvio', async () => {
   const { root } = await project('s11b');
   await fakePi(root);
   const live = await startFakeServer();
@@ -589,6 +601,473 @@ test('S-11: recupero del lease al prossimo avvio', async () => {
     const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
     assert.match(log, /lease_expired/);
     assert.equal((await events(root)).length, 0);
+  } finally {
+    await live.close();
+  }
+});
+
+// Repository git senza identità configurata (globale esclusa dal repo).
+async function plainRepo(name) {
+  const root = await tempDir(name);
+  await gitOut(root, ['init', '-b', 'main']);
+  return root;
+}
+
+test('REQ-RUN-001: il ciclo locale non chiama mai il cloud', async () => {
+  process.env.FAKE_SCENARIO = 'ok';
+  const { root } = await project('run001');
+  await fakePi(root);
+  const marker = path.join(root, 'oc-called.txt');
+  await write(root, 'fake-oc-marker.mjs',
+    `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(marker)}, 'chiamato');\nconsole.log('opencode 0.0.0-fake');\nprocess.exit(0);\n`);
+  const ocCmd = path.join(root, 'bin', 'opencode.cmd');
+  await fs.mkdir(path.dirname(ocCmd), { recursive: true });
+  await fs.writeFile(ocCmd, `@"${process.execPath}" "${path.join(root, 'fake-oc-marker.mjs')}" %*\r\n`, 'utf8');
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Locale' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    config.cloud.opencodeCommand = ocCmd;
+    const { result } = await jsonRun(root, config);
+    assert.equal(result.merged, 1, 'task locale completato');
+    assert.ok(!existsSync(marker), 'REQ-RUN-001: il cloud non è mai stato chiamato');
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-RUN-010: --max-tasks ferma il ciclo dopo il primo task', async () => {
+  process.env.FAKE_SCENARIO = 'ok';
+  const { root } = await project('run010');
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [
+      { file: '001.md', id: 1, title: 'Primo' },
+      { file: '002.md', id: 2, title: 'Secondo' },
+      { file: '003.md', id: 3, title: 'Terzo' },
+    ]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const { result } = await jsonRun(root, config, { maxTasks: 1 });
+    assert.equal(result.executed, 1, 'REQ-RUN-010: un solo task eseguito');
+    assert.equal(result.merged, 1);
+    assert.equal(result.reason, 'max_tasks');
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'merged');
+    assert.equal((await readTask(root, 'cart', '002.md')).status, 'todo', 'gli altri restano in coda');
+    assert.equal((await readTask(root, 'cart', '003.md')).status, 'todo');
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-RUN-011: eventi di notifica quando non c\'è lavoro', async () => {
+  process.env.FAKE_SCENARIO = 'ok';
+  const { root } = await project('run011');
+  await fakePi(root);
+  const live = await startFakeServer();
+  const planFile = path.join(root, '.relay', 'features', 'cart', 'PLAN.md');
+  const taskFile = path.join(root, '.relay', 'features', 'cart', 'tasks', '001.md');
+  const masterFile = path.join(root, '.relay', 'masterplans', 'demo.yaml');
+  const writePlan = (status) => fs.writeFile(planFile, [
+    '---', 'feature: cart', 'title: "Carrello"', `status: ${status}`, 'priority: normal',
+    'acceptance:', '  - id: AC-1', '    text: Criterio', '    verify: auto', '---', '',
+    '## Obiettivo', '', 'Completare il piano.', '',
+  ].join('\n'), 'utf8');
+  const writeMaster = (status) => fs.writeFile(masterFile,
+    `prd: demo\ntitle: Demo\nstatus: ${status}\nsources: []\nfeatures:\n  - slug: cart\n`, 'utf8');
+  const keys = async () => JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8')).keys;
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Fatto', status: 'merged' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+
+    // 1. masterplan in draft → masterplan_approval
+    await writeMaster('draft');
+    await jsonRun(root, config);
+    assert.ok((await keys()).masterplan_approval, 'REQ-RUN-011: masterplan_approval');
+
+    // 2. piano in draft → plan_approval
+    await writeMaster('approved');
+    await writePlan('draft');
+    await jsonRun(root, config);
+    let state = await keys();
+    assert.ok(state.plan_approval, 'REQ-RUN-011: plan_approval');
+    assert.ok(!state.masterplan_approval, 'chiave inattiva cancellata');
+
+    // 3. task paused → waiting_cloud
+    await writePlan('approved');
+    await replaceField(taskFile, 'status', 'paused');
+    await jsonRun(root, config);
+    state = await keys();
+    assert.ok(state.waiting_cloud, 'REQ-RUN-011: waiting_cloud');
+    assert.ok(!state.plan_approval);
+
+    // 4. tutti i task approved → feature_ready_to_close
+    await replaceField(taskFile, 'status', 'approved');
+    await jsonRun(root, config);
+    state = await keys();
+    assert.ok(state.feature_ready_to_close, 'REQ-RUN-011: feature_ready_to_close');
+    assert.ok(!state.waiting_cloud);
+
+    // 5. nessuna condizione → coda vuota
+    await replaceField(taskFile, 'status', 'merged');
+    const box = capture();
+    const previousExit = process.exitCode;
+    process.exitCode = undefined;
+    try { await runCommand(root, config); } finally { box.restore(); process.exitCode = previousExit; }
+    assert.ok(box.out.some((line) => line.includes('Coda vuota')), 'REQ-RUN-011: nessuna condizione → coda vuota');
+    state = await keys();
+    assert.ok(!state.feature_ready_to_close, 'nessuna chiave attiva');
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-RUN-020 REQ-GIT-010 REQ-GIT-040: esecuzione del task con branch, STATE e commit', async () => {
+  process.env.FAKE_SCENARIO = 'ok';
+  const { root, wtRoot } = await project('run020');
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Aggiungi totale' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const { result } = await jsonRun(root, config);
+    assert.equal(result.merged, 1);
+    // REQ-GIT-010: branch della feature, worktree di integrazione e STATE.json.
+    const branches = await gitOut(root, ['branch', '--list', 'feature/cart']);
+    assert.ok(branches.includes('feature/cart'), 'REQ-GIT-010: branch della feature creato');
+    assert.ok(existsSync(path.join(wtRoot, 'cart', '_feature', '.git')), 'REQ-GIT-010: worktree di integrazione');
+    const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'STATE.json'), 'utf8'));
+    assert.equal(state.baseBranch, 'main');
+    assert.match(state.baseCommit, /^[0-9a-f]{7,}$/);
+    assert.equal(state.featureBranch, 'feature/cart');
+    assert.equal(state.phase, 'executing');
+    assert.equal(state.learningsApproved, false);
+    assert.ok(state.startedAt, 'REQ-RUN-020.1: STATE.json con i campi della sezione 9.9');
+    // REQ-RUN-020.2: lease e running.
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/001 \| running \|/, 'REQ-RUN-020.2: task a running');
+    // Tentativo: output dei gate salvato.
+    const gates = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'logs', '001', 'attempt-1.gates.log'), 'utf8');
+    assert.ok(gates.length > 0, 'REQ-RUN-020: esito del gate nel log del tentativo');
+    // REQ-GIT-040: commit con riferimento e titolo.
+    const subjects = await gitOut(root, ['log', '--all', '--format=%s']);
+    assert.ok(subjects.includes('task cart/001: Aggiungi totale'), 'REQ-GIT-040: commit del task');
+    assert.ok(subjects.includes('merge task cart/001'), 'REQ-GIT-040: commit di merge');
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-RUN-032: superato il limite di tempo il tentativo va in escalate', async () => {
+  process.env.FAKE_SCENARIO = 'slow';
+  const { root } = await project('run032t');
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Lento' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    config.local.taskTimeoutSeconds = 1;
+    const { result } = await jsonRun(root, config);
+    assert.equal(result.escalated, 1, 'REQ-RUN-032: escalation dopo i tentativi');
+    const data = await readTask(root, 'cart', '001.md');
+    assert.equal(data.status, 'escalate');
+    assert.equal(data.attempts, 3, 'maxRetries più 1');
+    const attempts = (await events(root)).filter((event) => event.event === 'attempt');
+    assert.equal(attempts.length, 3);
+    assert.ok(attempts.every((event) => event.fail_reason === 'timeout'), 'REQ-RUN-032: fallito per timeout');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/001 \| escalated \|/);
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-RUN-032: Pi con codice diverso da 0 e senza assistente va in escalate', async () => {
+  process.env.FAKE_SCENARIO = 'silent-fail';
+  const { root } = await project('run032s');
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Zitto' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const { result } = await jsonRun(root, config);
+    assert.equal(result.escalated, 1, 'REQ-RUN-032: escalation');
+    const attempts = (await events(root)).filter((event) => event.event === 'attempt');
+    assert.equal(attempts.length, 3);
+    assert.ok(attempts.every((event) => event.fail_reason === 'pi_error'), 'REQ-RUN-032: nessun messaggio dell\'assistente');
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'escalate');
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-RUN-033: server non risponde durante il task, ciclo fermato con codice 5', async () => {
+  process.env.FAKE_SCENARIO = 'conn-refused';
+  const { root, wtRoot } = await project('run033');
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Connessione' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const running = jsonRun(root, config);
+    const marker = path.join(wtRoot, 'cart', '001', '.started');
+    const deadline = Date.now() + 30000;
+    while (!existsSync(marker) && Date.now() < deadline) await sleep(100);
+    assert.ok(existsSync(marker), 'Pi è partito');
+    await live.close();
+    const { result, exitCode } = await running;
+    assert.equal(result.reason, 'server_down', 'REQ-RUN-033: ciclo fermato');
+    assert.equal(exitCode, 5, 'REQ-RUN-033: codice di uscita 5');
+    const data = await readTask(root, 'cart', '001.md');
+    assert.equal(data.status, 'todo', 'REQ-RUN-033: stato from del lease');
+    assert.equal(data.attempts ?? 0, 0, 'REQ-RUN-033: tentativo non contato');
+    assert.equal(data.lease ?? null, null);
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/001 \| server_down \|/);
+    const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
+    assert.ok(state.keys.server_down, 'REQ-RUN-033: notifica server_down');
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-RUN-034: il secondo tentativo riparte dal lavoro del primo', async () => {
+  process.env.FAKE_SCENARIO = 'fail-once';
+  const { root } = await project('run034');
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Riprova' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const { result } = await jsonRun(root, config);
+    // Se il worktree fosse stato azzerato, il secondo tentativo troverebbe di nuovo il gate rosso.
+    assert.equal(result.merged, 1, 'REQ-RUN-034: merge al secondo tentativo');
+    assert.equal(result.attempts, 2);
+    const attempts = (await events(root)).filter((event) => event.event === 'attempt');
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[0].passed, false);
+    assert.equal(attempts[0].fail_reason, 'gate:test');
+    assert.equal(attempts[1].passed, true);
+    assert.equal((await readTask(root, 'cart', '001.md')).attempts, 2);
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-GIT-001: git senza shell, GIT_TERMINAL_PROMPT=0 e versione minima', async () => {
+  const { root } = await project('gitver');
+  const config = fakeConfig(root);
+  const version = await git.verifyRepository(root, config);
+  const found = /(\d+)\.(\d+)/.exec(version);
+  assert.ok(found, `versione riconosciuta: ${version}`);
+  const major = Number(found[1]);
+  const minor = Number(found[2]);
+  assert.ok(major > 2 || (major === 2 && minor >= 30), `REQ-GIT-001: versione ${version} >= 2.30`);
+  const src = await fs.readFile(path.resolve(import.meta.dirname, '..', 'src', 'integrations', 'git.mjs'), 'utf8');
+  assert.ok(!src.includes('shell: true'), 'REQ-GIT-001: nessuna shell');
+  assert.ok(src.includes("spawn('git', args"), 'REQ-GIT-001: argomenti in lista');
+  assert.ok(src.includes("GIT_TERMINAL_PROMPT: '0'"), 'REQ-GIT-001: GIT_TERMINAL_PROMPT=0');
+});
+
+test('REQ-GIT-002: identità mancante, commit con relay', async () => {
+  const root = await plainRepo('noidentity');
+  await gitOut(root, ['config', 'user.name', '']);
+  await gitOut(root, ['config', 'user.email', '']);
+  await write(root, 'file.txt', 'prima\n');
+  await gitOut(root, ['add', '-A']);
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  const sha = await git.commit(root, 'primo commit', config);
+  assert.match(sha, /^[0-9a-f]{7,}$/, 'REQ-GIT-002: commit creato');
+  assert.equal((await gitOut(root, ['log', '-1', '--format=%an'])).trim(), 'relay');
+  assert.equal((await gitOut(root, ['log', '-1', '--format=%ae'])).trim(), 'relay@localhost');
+});
+
+test('REQ-GIT-003: commit con --no-verify quando git.noVerify è vero', async () => {
+  const root = await plainRepo('hook');
+  await gitOut(root, ['config', 'user.name', 'test']);
+  await gitOut(root, ['config', 'user.email', 'test@localhost']);
+  await write(root, 'file.txt', 'base\n');
+  await gitOut(root, ['add', '-A']);
+  await gitOut(root, ['commit', '-m', 'base']);
+  // Il hook blocca ogni commit: prova che funziona davvero.
+  await write(root, '.git/hooks/pre-commit', '#!/bin/sh\nexit 1\n');
+  await write(root, 'file.txt', 'senza relay\n');
+  await gitOut(root, ['add', '-A']);
+  await assert.rejects(gitOut(root, ['commit', '-m', 'hook check']), 'il pre-commit è attivo');
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  await git.commit(root, 'con noVerify', config);
+  const subjects = await gitOut(root, ['log', '--format=%s']);
+  assert.ok(subjects.includes('con noVerify'), 'REQ-GIT-003: --no-verify supera il hook');
+  await write(root, 'file.txt', 'senza noVerify\n');
+  await gitOut(root, ['add', '-A']);
+  await assert.rejects(git.commit(root, 'senza noVerify', { ...config, git: { noVerify: false } }),
+    'REQ-GIT-003: senza noVerify il hook blocca');
+});
+
+test('REQ-GIT-011: worktree.baseDir auto è il padre della cartella principale', () => {
+  const root = path.join(os.tmpdir(), 'relay-progetto');
+  assert.equal(
+    git.worktreeRoot(root, { worktree: { baseDir: 'auto' } }),
+    path.join(path.dirname(root), '.relay-worktrees', path.basename(root)),
+    'REQ-GIT-011: percorso auto',
+  );
+  assert.equal(
+    git.worktreeRoot(root, { worktree: { baseDir: 'altrove' } }),
+    path.resolve(root, 'altrove'),
+    'REQ-GIT-011: percorso esplicito',
+  );
+});
+
+test('REQ-GIT-020: worktree del task con exclude, copyFiles e riuso', async () => {
+  const { root } = await project('gitwt');
+  const config = fakeConfig(root);
+  config.worktree.copyFiles = ['shared.txt'];
+  await gitOut(root, ['branch', 'feature/cart']);
+  const first = await git.createTaskWorktree(root, config, { feature: 'cart', id: '001', featureBranch: 'feature/cart' });
+  assert.equal(first.branch, 'task/cart-001', 'REQ-GIT-020: branch task/<feature>-<id>');
+  assert.ok(existsSync(path.join(first.dir, '.git')));
+  assert.ok(existsSync(path.join(first.dir, 'shared.txt')), 'REQ-GIT-020: copyFiles copiati');
+  const exclude = await fs.readFile(path.join(root, '.git', 'info', 'exclude'), 'utf8');
+  assert.ok(exclude.split(/\r?\n/).includes('.relay-task/'), 'REQ-GIT-020: .relay-task/ in exclude');
+  const again = await git.createTaskWorktree(root, config, { feature: 'cart', id: '001', featureBranch: 'feature/cart' });
+  assert.equal(again.dir, first.dir, 'REQ-GIT-020: worktree riusato');
+  // Branch stale senza cartella: viene rimosso e ricreato dal branch della feature.
+  await write(root, 'altro.txt', 'x\n');
+  await gitOut(root, ['add', '-A']);
+  await gitOut(root, ['commit', '-m', 'altro']);
+  await gitOut(root, ['branch', 'task/cart-002']);
+  const recreated = await git.createTaskWorktree(root, config, { feature: 'cart', id: '002', featureBranch: 'feature/cart' });
+  assert.ok(existsSync(path.join(recreated.dir, '.git')), 'REQ-GIT-020: cartella ricreata');
+  const tip = (await gitOut(root, ['rev-parse', 'task/cart-002'])).trim();
+  const featureTip = (await gitOut(root, ['rev-parse', 'feature/cart'])).trim();
+  assert.equal(tip, featureTip, 'REQ-GIT-020: branch ricreato dal branch della feature');
+});
+
+test('REQ-GIT-021: rimozione del worktree e del branch nell\'ordine', async () => {
+  const { root } = await project('gitrm');
+  const config = fakeConfig(root);
+  await gitOut(root, ['branch', 'feature/cart']);
+  const wt = await git.createTaskWorktree(root, config, { feature: 'cart', id: '001', featureBranch: 'feature/cart' });
+  await git.removeTaskWorktree(root, config, 'cart', '001');
+  assert.ok(!existsSync(wt.dir), 'REQ-GIT-021: cartella rimossa');
+  const branches = await gitOut(root, ['branch', '--list', 'task/cart-001']);
+  assert.ok(!branches.includes('task/cart-001'), 'REQ-GIT-021: branch rimosso');
+  const list = (await gitOut(root, ['worktree', 'list'])).replace(/\\/g, '/');
+  assert.ok(!list.includes('cart/001'), 'REQ-GIT-021: worktree non più elencato');
+  const src = await fs.readFile(path.resolve(import.meta.dirname, '..', 'src', 'integrations', 'git.mjs'), 'utf8');
+  const remove = src.indexOf("['worktree', 'remove', '--force'");
+  const del = src.indexOf("['branch', '-D'");
+  const prune = src.indexOf("['worktree', 'prune']");
+  assert.ok(remove >= 0 && remove < del && del < prune, 'REQ-GIT-021: ordine remove, branch -D, prune');
+});
+
+test('REQ-ERR-002: eccezione non prevista ripristina il task', async () => {
+  process.env.FAKE_SCENARIO = 'ok';
+  const { root } = await project('err002');
+  await fakePi(root);
+  const live = await startFakeServer();
+  const box = capture();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Rottura' }]);
+    await write(root, '.relay/roles/developer.md', '# Sviluppatore\n\n{{SEGNAPOSTO_INESISTENTE}}\n');
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    await assert.rejects(runCommand(root, config, { json: true }), (error) => {
+      assert.match(error.message, /SEGNAPOSTO_INESISTENTE|segnaposto/i, 'eccezione non prevista dal prompt');
+      return true;
+    });
+    const data = await readTask(root, 'cart', '001.md');
+    assert.equal(data.status, 'todo', 'REQ-ERR-002: riportato allo stato from');
+    assert.equal(data.lease ?? null, null, 'REQ-ERR-002: lease tolto');
+    assert.equal(data.attempts ?? 0, 0);
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/001 \| failed \|/, 'REQ-ERR-002: riga failed nel LOG');
+  } finally {
+    box.restore();
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-SEC-006: l\'output del gate rosso resta nei log del tentativo', async () => {
+  process.env.FAKE_SCENARIO = 'ok';
+  const { root } = await project('sec006');
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    const marker = 'TOKEN_SEGRETO_GATE_123';
+    await feature(root, 'cart', [{
+      file: '001.md', id: 1, title: 'Segreto',
+      test_cmd: `node -e "console.log('${marker}'); process.exit(1)"`,
+    }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const { result, out } = await jsonRun(root, config);
+    assert.equal(result.escalated, 1, 'gate rosso per tutti i tentativi');
+    const gates = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'logs', '001', 'attempt-1.gates.log'), 'utf8');
+    assert.ok(gates.includes(marker), 'REQ-SEC-006: marker nel log del gate');
+    const runs = await fs.readFile(path.join(root, '.relay', 'stats', 'runs.jsonl'), 'utf8');
+    assert.ok(!runs.includes(marker), 'REQ-SEC-006: nessun marker nelle statistiche');
+    const notify = await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8');
+    assert.ok(!notify.includes(marker), 'REQ-SEC-006: nessun marker nelle notifiche');
+    assert.ok(!out.includes(marker), 'REQ-SEC-006: nessun marker nell\'output');
+    const attention = path.join(root, '.relay', 'ATTENZIONE.md');
+    if (existsSync(attention)) {
+      assert.ok(!(await fs.readFile(attention, 'utf8')).includes(marker), 'REQ-SEC-006: nessun marker in ATTENZIONE.md');
+    }
+  } finally {
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+test('REQ-ERR-004: il worktree di un task paused non viene mai cancellato', async () => {
+  const { root } = await project('err004');
+  await fakePi(root);
+  const ocScript = path.join(root, 'fake-opencode.mjs');
+  await write(root, 'fake-opencode.mjs', "console.log('opencode 0.0.0-fake');\nprocess.exit(0);\n");
+  const ocCmd = path.join(root, 'bin', 'opencode.cmd');
+  await fs.mkdir(path.dirname(ocCmd), { recursive: true });
+  await fs.writeFile(ocCmd, `@"${process.execPath}" "${ocScript}" %*\r\n`, 'utf8');
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'In attesa', status: 'paused' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    config.cloud.opencodeCommand = ocCmd;
+    await gitOut(root, ['branch', 'feature/cart']);
+    const wt = await git.createTaskWorktree(root, config, { feature: 'cart', id: '001', featureBranch: 'feature/cart' });
+    assert.ok(existsSync(wt.dir), 'worktree del task creato');
+    const box = capture();
+    const previousExit = process.exitCode;
+    process.exitCode = undefined;
+    try {
+      await runCommand(root, config, { json: true });
+      assert.ok(existsSync(wt.dir), 'REQ-ERR-004: run non cancella il worktree paused');
+      await reviewCommand(root, config, { dryRun: true });
+      assert.ok(existsSync(wt.dir), 'REQ-ERR-004: review dry-run non cancella il worktree paused');
+    } finally {
+      box.restore();
+      process.exitCode = previousExit;
+    }
+    const branches = await gitOut(root, ['branch', '--list', 'task/cart-001']);
+    assert.ok(branches.includes('task/cart-001'), 'REQ-ERR-004: branch del task intatto');
   } finally {
     await live.close();
   }

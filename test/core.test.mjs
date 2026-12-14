@@ -1,29 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseFrontmatter } from '../src/core/frontmatter.mjs';
 import { dependencySatisfied, featurePhase, orderTasks } from '../src/core/calculations.mjs';
 import { schema } from '../src/core/schema.mjs';
 import { validate } from '../src/core/validator.mjs';
-import { DEFAULTS } from '../src/core/config.mjs';
+import { DEFAULTS, loadConfig } from '../src/core/config.mjs';
+import { writeAtomic } from '../src/core/atomic.mjs';
+import { main } from '../src/cli/router.mjs';
 
-test('frontmatter parses YAML and preserves body', () => {
+test('REQ-FMT-001/REQ-FMT-002: frontmatter YAML letto e corpo preservato', () => {
   const parsed = parseFrontmatter('---\nid: "001"\nstatus: todo\n---\n\n## Obiettivo\nX');
   assert.equal(parsed.data.id, '001');
   assert.match(parsed.body, /## Obiettivo/);
 });
-test('dependencies require approval for high risk', () => {
+test('REQ-ALG-011: la dipendenza con risk high richiede lo stato approved', () => {
   assert.equal(dependencySatisfied('001', [{id:'001',risk:'high',status:'merged'}]), false);
   assert.equal(dependencySatisfied('001', [{id:'001',risk:'high',status:'approved'}]), true);
 });
-test('phase and task ordering follow M1 rules', () => {
+test('REQ-ALG-020: la fase della feature e l ordinamento seguono le regole M1', () => {
   assert.equal(featurePhase({}, {status:'draft'}, []), 'piano_da_approvare');
   const ordered=orderTasks([{id:'002',priority:'high'},{id:'001',kind:'fix',priority:'normal'}]);
   assert.deepEqual(ordered.map(x=>x.id), ['001','002']);
 });
-test('schema is available to CLI and validator from one definition', () => {
+test('REQ-SCH-001: descrizione Markdown dello schema del task', () => {
   assert.match(schema('task'), /test_cmd/);
   assert.equal(schema('task', true).name, 'task');
 });

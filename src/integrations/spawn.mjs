@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { logExternal, logExternalError } from '../cli/verbose.mjs';
 
 // 4.3-1: su Windows i comandi passano per la shell con gli argomenti protetti da virgolette.
 export function quote(arg) {
@@ -58,6 +59,7 @@ export function runLine(command, args, options = {}) {
   const { timeoutMs, env, cwd, shell, onSpawn } = options;
   return new Promise((resolve) => {
     const started = Date.now();
+    const line = [command, ...(args || [])].join(' ');
     const child = spawnLine(command, args, { cwd, env, shell, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '';
     let stderr = '';
@@ -71,7 +73,10 @@ export function runLine(command, args, options = {}) {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      resolve({ code, error, timedOut, stdout, stderr, output: `${stdout}${stderr}`, seconds: (Date.now() - started) / 1000, child });
+      const seconds = (Date.now() - started) / 1000;
+      if (error) logExternalError(line, error.message);
+      else logExternal(line, seconds, code);
+      resolve({ code, error, timedOut, stdout, stderr, output: `${stdout}${stderr}`, seconds, child });
     };
     if (onSpawn) onSpawn(child);
     child.stdout?.on('data', (chunk) => { stdout += chunk; });

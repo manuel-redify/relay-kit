@@ -4,24 +4,25 @@ import { composePrompt, externalMessage } from '../core/prompt.mjs';
 import { runOpenCode, quotaHit } from '../integrations/opencode.mjs';
 import { extractJson } from '../review/verdict.mjs';
 import { estimateTokens } from '../map/tokens.mjs';
+import { jsonMissing, jsonInvalid, finalVerdictNotObject, finalVerdictErrors, finalVerdictInvalid } from '../cli/messages.mjs';
 
 // Regole dell'appendice B.3 (verdetto finale).
 export function parseFinalVerdict(text) {
   const raw = extractJson(text);
-  if (raw === null) return { ok: false, error: 'Nessun oggetto JSON nella risposta' };
+  if (raw === null) return { ok: false, error: jsonMissing };
   let data;
   try { data = JSON.parse(raw); }
-  catch (error) { return { ok: false, error: `JSON non valido: ${error.message}` }; }
+  catch (error) { return { ok: false, error: jsonInvalid(error.message) }; }
   const errors = [];
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'Il verdetto deve essere un oggetto' };
-  if (!['approve', 'changes'].includes(data.verdict)) errors.push('verdict non valido');
-  if (!Array.isArray(data.issues)) errors.push('issues deve essere una lista');
-  else if (data.verdict === 'changes' && !data.issues.length) errors.push('changes richiede almeno un problema');
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: finalVerdictNotObject };
+  if (!['approve', 'changes'].includes(data.verdict)) errors.push(finalVerdictErrors.verdictInvalid);
+  if (!Array.isArray(data.issues)) errors.push(finalVerdictErrors.issuesList);
+  else if (data.verdict === 'changes' && !data.issues.length) errors.push(finalVerdictErrors.changesNeedsIssue);
   for (const issue of Array.isArray(data.issues) ? data.issues : []) {
-    if (!['blocking', 'minor'].includes(issue?.severity)) errors.push('severity non valida');
+    if (!['blocking', 'minor'].includes(issue?.severity)) errors.push(finalVerdictErrors.severityInvalid);
   }
-  if (data.test_quality !== undefined && !Array.isArray(data.test_quality)) errors.push('test_quality deve essere una lista');
-  if (data.learnings !== undefined && !Array.isArray(data.learnings)) errors.push('learnings deve essere una lista');
+  if (data.test_quality !== undefined && !Array.isArray(data.test_quality)) errors.push(finalVerdictErrors.testQualityList);
+  if (data.learnings !== undefined && !Array.isArray(data.learnings)) errors.push(finalVerdictErrors.learningsList);
   if (errors.length) return { ok: false, error: errors.join('; ') };
   return {
     ok: true,
@@ -151,7 +152,7 @@ export async function finalReview({ root, config, cwd, plan, baseCommit, state }
           verdict: 'changes',
           issues: [{
             file: null,
-            problem: `Verdetto finale non valido: ${parsed.error}`,
+            problem: finalVerdictInvalid(parsed.error),
             fix: 'Riesegui la review finale e produci un JSON valido.',
             severity: 'blocking',
           }],

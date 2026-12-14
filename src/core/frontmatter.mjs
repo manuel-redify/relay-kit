@@ -1,11 +1,12 @@
 import YAML from 'yaml';
 import fs from 'node:fs/promises';
 import { writeAtomic } from './atomic.mjs';
+import { frontmatterMissing, frontmatterInvalid } from '../cli/messages.mjs';
 export function parseFrontmatter(text, file = '<testo>') {
   const match = String(text).match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
-  if (!match) throw new Error(`Frontmatter YAML mancante: ${file}`);
+  if (!match) throw new Error(frontmatterMissing(file));
   try { return { data: YAML.parse(match[1]) ?? {}, body: text.slice(match[0].length), raw: match[1] }; }
-  catch (e) { throw new Error(`YAML non valido in ${file}: ${e.message}`); }
+  catch (e) { throw new Error(frontmatterInvalid(file, e.message)); }
 }
 export async function readFrontmatter(file) { return parseFrontmatter(await fs.readFile(file, 'utf8'), file); }
 export async function replaceField(file, field, value) {

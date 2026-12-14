@@ -1,5 +1,6 @@
 import { runLine } from './spawn.mjs';
 import { filteredEnv } from './env.mjs';
+import { opencodeMissing, opencodeStartFailed } from '../cli/messages.mjs';
 
 const environment = (message) => Object.assign(new Error(message), { code: 'ENVIRONMENT' });
 
@@ -8,7 +9,7 @@ export async function verifyOpenCode(config) {
   const command = config.cloud?.opencodeCommand ?? 'opencode';
   const result = await runLine(command, ['--version'], { env: filteredEnv(config), timeoutMs: 30000 });
   if (result.error || result.code !== 0) {
-    throw environment(`OpenCode non trovato: installa opencode o imposta cloud.opencodeCommand. "${command} --version" ha terminato con il codice ${result.code ?? 'nullo'}.`);
+    throw environment(opencodeMissing(command, result.code));
   }
   return (result.stdout || result.output).trim();
 }
@@ -19,7 +20,7 @@ export async function runOpenCode({ config, cwd, model, message, timeoutMs, onCh
   const command = config.cloud?.opencodeCommand ?? 'opencode';
   const args = ['run', ...(model ? ['-m', model] : []), message];
   const result = await runLine(command, args, { cwd, env: filteredEnv(config), timeoutMs, onSpawn: onChild });
-  if (result.error) throw environment(`OpenCode non avviato: ${result.error.message}`);
+  if (result.error) throw environment(opencodeStartFailed(result.error.message));
   return result;
 }
 

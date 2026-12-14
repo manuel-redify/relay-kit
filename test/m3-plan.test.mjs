@@ -100,7 +100,7 @@ test('REQ-ALG-080: ruolo, regole del progetto e limite di AGENTS.md', async () =
   assert.equal(short.warnings.length, 0);
 });
 
-test('S-24: plan-prd con planner finto scrive il prompt e valida alla fine', async () => {
+test('S-24 REQ-PLN-001: plan-prd con planner finto scrive il prompt e valida alla fine', async () => {
   const root = await project();
   const config = fakeConfig(root);
   await writeFile(path.join(root, 'prd.md'), '# PRD\n', 'utf8');
@@ -150,7 +150,7 @@ test('REQ-PLN-002: una feature chiusa tolta dopo la sessione è un errore', asyn
   } finally { delete process.env.FAKE_DROP; }
 });
 
-test('S-24: plan con planner finto crea la cartella e valida', async () => {
+test('S-24 REQ-PLN-003/REQ-PLN-021: plan con planner finto crea la cartella e valida', async () => {
   const root = await project();
   const config = fakeConfig(root);
   await writeFile(path.join(root, 'prd.md'), '# PRD\n', 'utf8');
@@ -173,7 +173,7 @@ test('S-24: plan con planner finto crea la cartella e valida', async () => {
   assert.equal(result.result.approve, 'relay approve cart');
 });
 
-test('S-24: la validazione dopo la sessione segnala un piano non valido', async () => {
+test('S-24 REQ-PLN-003: la validazione dopo la sessione segnala un piano non valido', async () => {
   const root = await project();
   const config = fakeConfig(root);
   await writeFile(path.join(root, '.relay', 'masterplans', 'shop.yaml'), [

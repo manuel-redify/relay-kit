@@ -480,8 +480,29 @@ test('REQ-CLI-006: --dry-run della preparazione non tocca nulla', async () => {
   assert.equal(existsSync(path.join(fx.root, 'oc.log')), false, 'nessuna chiamata ai modelli');
 });
 
-test('S-18 REQ-CLS-011/020/030/040/050/060/002: chiusura completa fino a --finish', async () => {
+test('REQ-CLS-032: il tracciamento dei criteri è statico, il test non viene eseguito', async () => {
+  const fx = await closeFixture('cls032');
+  // Il file dei criteri scriverrebbe un marcatore se venisse davvero eseguito.
+  await write(fx.wt, 'tests/acceptance.mjs', [
+    "import fs from 'node:fs';",
+    "fs.writeFileSync('ac-ran.txt', 'eseguito');",
+    '// AC-1 criterio di accettazione',
+    '// AC-2 criterio di accettazione',
+    '',
+  ].join('\n'));
+  await gitOut(fx.wt, ['add', '-A']);
+  await gitOut(fx.wt, ['commit', '-m', 'criteri statici']);
+  const run = await closeRun(fx.root, fx.config, 'cart');
+  assert.equal(run.exitCode, 0);
+  assert.equal(run.result.missingCriteria, 0, 'REQ-CLS-032: criterio trovato per testo, senza eseguire il test');
+  assert.ok(!existsSync(path.join(fx.wt, 'ac-ran.txt')), 'REQ-CLS-032: il test non è mai stato eseguito');
+});
+
+test('S-18 REQ-CLS-011 REQ-CLS-020 REQ-CLS-030 REQ-CLS-040 REQ-CLS-050 REQ-CLS-060 REQ-CLS-002 REQ-CLS-072 REQ-CLS-074 REQ-CLS-075 REQ-CLS-076 REQ-CLS-077 REQ-CLS-082 REQ-CLS-083: chiusura completa fino a --finish', async () => {
   const fx = await closeFixture('s18', { masterplan: true });
+  // REQ-CLS-082: anche un worktree di task e il suo branch devono sparire.
+  const taskWt = path.join(fx.wtRoot, 'cart', '001');
+  await gitOut(fx.root, ['worktree', 'add', '-b', 'task/cart-001', taskWt]);
 
   // 1. Preparazione.
   const prep = await closeRun(fx.root, fx.config, 'cart');
@@ -567,6 +588,9 @@ test('S-18 REQ-CLS-011/020/030/040/050/060/002: chiusura completa fino a --finis
   assert.equal(finish.result.fixes, 0);
   assert.equal(existsSync(path.join(fx.root, '.relay', 'features', 'cart')), false, 'cartella feature rimossa');
   assert.equal(existsSync(path.join(fx.wtRoot, 'cart', '_feature')), false, 'worktree di integrazione rimosso');
+  assert.equal(existsSync(taskWt), false, 'REQ-CLS-082: worktree del task rimosso');
+  assert.ok(!(await gitOut(fx.root, ['branch', '--list', 'task/cart-001'])).includes('task/cart-001'),
+    'REQ-CLS-082: branch task cancellati');
   assert.equal((await gitOut(fx.root, ['branch', '--list', 'feature/cart'])).trim(), '', 'branch della feature cancellato');
   const master = YAML.parse(await fs.readFile(path.join(fx.root, '.relay', 'masterplans', 'relay-demo.yaml'), 'utf8'));
   assert.equal(master.features[0].closed, true, 'closed: true nel masterplan');

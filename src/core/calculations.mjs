@@ -1,3 +1,5 @@
+import { reasonNotExecutable, reasonNotCloud, reasonNotLocal, reasonNeedsHuman, reasonDepsUnsatisfied, reasonPlanNotApproved, reasonBacklogFull, reasonQueueEmpty, reasonNoCondition, actionFixValidation, actionApproveMaster, actionApprovePlan, actionResumeTask, actionCloseFeature, actionReadReport, actionFinishMerge, actionBacklogFull, actionRunCloud, actionRunLocal, actionWaitCloud, actionPlanFeature, actionClosePrd, actionNone } from '../cli/messages.mjs';
+
 export const STATES = ['todo', 'running', 'paused', 'escalate', 'merged', 'approved', 'needs_update'];
 const PRIORITY = { high: 0, normal: 1, low: 2 };
 
@@ -26,13 +28,13 @@ export function executable(task, feature, tasks, config, executor = 'local', all
   const reasons = [];
   const local = executor === 'local';
   const cloudState = ['escalate', 'paused'].includes(task.status) || (['todo', 'needs_update'].includes(task.status) && task.executor === 'cloud');
-  if (local && !['todo', 'needs_update'].includes(task.status)) reasons.push('stato non eseguibile');
-  if (!local && !cloudState) reasons.push('stato o executor non cloud');
-  if (local && task.executor !== 'local') reasons.push('executor non locale');
-  if (task.needs_human) reasons.push('richiede intervento umano');
-  if (dependencyReasons(task, tasks).length) reasons.push('dipendenze non soddisfatte');
-  if (local && feature.plan?.status !== 'approved') reasons.push('piano non approvato');
-  if (local && backlog(allFeatures) >= config.backlogCap) reasons.push('backlog pieno');
+  if (local && !['todo', 'needs_update'].includes(task.status)) reasons.push(reasonNotExecutable);
+  if (!local && !cloudState) reasons.push(reasonNotCloud);
+  if (local && task.executor !== 'local') reasons.push(reasonNotLocal);
+  if (task.needs_human) reasons.push(reasonNeedsHuman);
+  if (dependencyReasons(task, tasks).length) reasons.push(reasonDepsUnsatisfied);
+  if (local && feature.plan?.status !== 'approved') reasons.push(reasonPlanNotApproved);
+  if (local && backlog(allFeatures) >= config.backlogCap) reasons.push(reasonBacklogFull);
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -42,6 +44,26 @@ function dependentCount(id, tasks, seen = new Set()) {
     seen.add(String(task.id));
     return count + 1 + dependentCount(task.id, tasks, seen);
   }, 0);
+}
+
+// REQ-ALG-020: la chiave di ordinamento, resa esplicita per `next --explain` (REQ-NXT-003).
+export function orderKey(task, allTasks = [task]) {
+  return {
+    fix: task.kind === 'fix' ? 0 : 1,
+    priority: task.priority ?? 'normal',
+    dependents: dependentCount(task.id, allTasks),
+    feature: task.featurePriority ?? 'normal',
+    id: String(task.id).padStart(3, '0'),
+  };
+}
+
+// REQ-NXT-002: il motivo per cui nessun task è eseguibile.
+export function noExecutableReason(rows, features, config = {}) {
+  if (!rows.length) return reasonQueueEmpty;
+  if (backlog(features) >= (config.backlogCap ?? 0)) return reasonBacklogFull;
+  if (rows.some((row) => row.evaluation.reasons.includes(reasonDepsUnsatisfied))) return reasonDepsUnsatisfied;
+  if (features.some((feature) => !feature.closed && feature.plan?.status !== 'approved')) return reasonPlanNotApproved;
+  return rows.flatMap((row) => row.evaluation.reasons)[0] ?? reasonNoCondition;
 }
 
 export function orderTasks(tasks, allTasks = tasks) {
@@ -59,25 +81,33 @@ function active(feature) {
   return ['in_esecuzione', 'pronta_per_chiusura', 'in_chiusura'].includes(feature.phase);
 }
 
-export function actionsRequired({ validation = [], masters = [], features = [], config = { backlogCap: 8 } }) {
-  if (validation.some((item) => item.level === 'error')) return [{ text: 'Correggi gli errori di validazione', command: 'relay validate' }];
+// Azioni che riguardano una sola feature (sezione 9.15), usate anche
+// dall'indice del masterplan (REQ-ALG-122).
+export function featureActions(feature, config = {}) {
   const actions = [];
-  for (const master of masters) if (master.status === 'draft' && master.features?.length) actions.push({ text: 'Approva il masterplan', command: `relay approve ${master.prd}` });
+  const phase = feature.phase ?? featurePhase(feature.masterFeature ?? {}, feature.plan, feature.tasks, feature.state);
+  if (phase === 'piano_da_approvare') actions.push({ text: actionApprovePlan, command: `relay approve ${feature.slug}` });
+  for (const task of feature.tasks ?? []) if (task.needs_human) actions.push({ text: actionResumeTask, command: `relay resume ${feature.slug}/${String(task.id).padStart(3, '0')}` });
+  if (phase === 'pronta_per_chiusura') actions.push({ text: actionCloseFeature, command: `relay close ${feature.slug}` });
+  if (phase === 'in_chiusura' && feature.state?.phase === 'closing') actions.push({ text: actionReadReport, command: `relay close ${feature.slug} --approve` });
+  if (phase === 'in_chiusura' && feature.state?.phase === 'ready_to_merge') actions.push({ text: actionFinishMerge, command: `relay close ${feature.slug} --finish` });
+  return actions;
+}
+
+export function actionsRequired({ validation = [], masters = [], features = [], config = { backlogCap: 8 } }) {
+  if (validation.some((item) => item.level === 'error')) return [{ text: actionFixValidation, command: 'relay validate' }];
+  const actions = [];
+  for (const master of masters) if (master.status === 'draft' && master.features?.length) actions.push({ text: actionApproveMaster, command: `relay approve ${master.prd}` });
   for (const feature of features) {
-    const phase = feature.phase ?? featurePhase(feature.masterFeature ?? {}, feature.plan, feature.tasks, feature.state);
-    if (phase === 'piano_da_approvare') actions.push({ text: 'Approva il piano', command: `relay approve ${feature.slug}` });
-    for (const task of feature.tasks ?? []) if (task.needs_human) actions.push({ text: 'Intervieni sul task', command: `relay resume ${feature.slug}/${String(task.id).padStart(3, '0')}` });
-    if (phase === 'pronta_per_chiusura') actions.push({ text: 'Chiudi la feature', command: `relay close ${feature.slug}` });
-    if (phase === 'in_chiusura' && feature.state?.phase === 'closing') actions.push({ text: 'Leggi il report e approva i learnings', command: `relay close ${feature.slug} --approve` });
-    if (phase === 'in_chiusura' && feature.state?.phase === 'ready_to_merge') actions.push({ text: 'Fai il merge e termina la chiusura', command: `relay close ${feature.slug} --finish` });
+    actions.push(...featureActions(feature, config));
   }
-  if (backlog(features) >= config.backlogCap) actions.push({ text: 'Backlog di review pieno', command: 'relay review' });
+  if (backlog(features) >= config.backlogCap) actions.push({ text: actionBacklogFull, command: 'relay review' });
   const cloud = features.some((feature) => (feature.tasks ?? []).some((task) => executable(task, feature, feature.tasks, config, 'cloud', features).ok));
   const local = features.some((feature) => (feature.tasks ?? []).some((task) => executable(task, feature, feature.tasks, config, 'local', features).ok));
-  if (cloud) actions.push({ text: 'Esegui il passaggio cloud', command: 'relay review' });
-  if (local) actions.push({ text: 'Esegui il ciclo locale', command: 'relay run' });
-  if (!cloud && !local && features.some((feature) => (feature.tasks ?? []).some((task) => task.status === 'todo' && dependencyReasons(task, feature.tasks).length))) actions.push({ text: 'In attesa del passaggio cloud', command: 'relay review' });
-  if (!features.some(active)) for (const master of masters) for (const feature of master.features ?? []) if (!feature.closed && !(feature.depends_on ?? []).some((dependency) => !master.features.some((item) => item.slug === dependency && item.closed))) actions.push({ text: 'Pianifica la feature', command: `relay plan ${feature.slug}` });
-  for (const master of masters) if (master.features?.length && master.features.every((feature) => feature.closed)) actions.push({ text: 'Chiudi il PRD', command: `relay close-prd ${master.prd}` });
-  return actions.length ? actions : [{ text: 'Nessuna azione richiesta', command: '' }];
+  if (cloud) actions.push({ text: actionRunCloud, command: 'relay review' });
+  if (local) actions.push({ text: actionRunLocal, command: 'relay run' });
+  if (!cloud && !local && features.some((feature) => (feature.tasks ?? []).some((task) => task.status === 'todo' && dependencyReasons(task, feature.tasks).length))) actions.push({ text: actionWaitCloud, command: 'relay review' });
+  if (!features.some(active)) for (const master of masters) for (const feature of master.features ?? []) if (!feature.closed && !(feature.depends_on ?? []).some((dependency) => !master.features.some((item) => item.slug === dependency && item.closed))) actions.push({ text: actionPlanFeature, command: `relay plan ${feature.slug}` });
+  for (const master of masters) if (master.features?.length && master.features.every((feature) => feature.closed)) actions.push({ text: actionClosePrd, command: `relay close-prd ${master.prd}` });
+  return actions.length ? actions : [{ text: actionNone, command: '' }];
 }

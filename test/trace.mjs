@@ -1,39 +1,117 @@
-const requirements = [
-  'REQ-PKG-001..013','REQ-FMT-001..007','REQ-CFG-001..004','REQ-ALG-001..030',
-  'REQ-ALG-060..073','REQ-ALG-120..123','REQ-CLI-001..008','REQ-VAL-001..006',
-  'REQ-SEC-003..004','REQ-ERR-001..005','S-01','S-02','S-03','S-23'
-];
-const mapRequirements = [
-  'REQ-MAP-001..004','REQ-MAP-010..014','REQ-MAP-020..028','REQ-MAP-030..032',
-  'REQ-MAP-040..047','REQ-CLI-009','REQ-NFR-002','S-25'
-];
-const planRequirements = [
-  'REQ-PLN-001..004','REQ-PLN-010..012','REQ-PLN-020..022','REQ-ALG-080..083','S-24'
-];
-const runRequirements = [
-  'REQ-RUN-001..005','REQ-RUN-010..012','REQ-RUN-020','REQ-RUN-030..034','REQ-RUN-040..046',
-  'REQ-GIT-001..003','REQ-GIT-010..011','REQ-GIT-020..021','REQ-GIT-030..031','REQ-GIT-040',
-  'REQ-GAT-001..003','REQ-ALG-060..063','REQ-ALG-090..091','REQ-ALG-094..095',
-  'REQ-STS-010..013','REQ-NTF-005..007','REQ-ERR-002..003',
-  'S-04','S-05','S-06','S-07','S-08','S-09','S-10','S-11'
-];
-const reviewRequirements = [
-  'REQ-REV-001..002','REQ-REV-010..013','REQ-REV-020..031',
-  'REQ-ALG-040..043','REQ-ALG-050..057','REQ-ALG-100..102','REQ-ALG-110..111',
-  'REQ-FMT-020..022','S-12','S-13','S-14','S-15','S-16','S-17'
-];
-const closeRequirements = [
-  'REQ-CLS-001..083','REQ-CPR-001..003','REQ-CLI-006','REQ-CLI-009',
-  'S-18','S-19','S-20','S-21'
-];
-const statsRequirements = [
-  'REQ-STS-001','REQ-STS-010..013','REQ-STS-020..022','REQ-STS-030..031',
-  'REQ-STS-040..043','REQ-APP-006','REQ-RUN-045','S-22'
-];
-console.log(requirements.map(x=>`${x} -> test/core.test.mjs`).join('\n'));
-console.log(mapRequirements.map(x=>`${x} -> test/m2-map.test.mjs`).join('\n'));
-console.log(planRequirements.map(x=>`${x} -> test/m3-plan.test.mjs`).join('\n'));
-console.log(runRequirements.map(x=>`${x} -> test/m4-run.test.mjs`).join('\n'));
-console.log(reviewRequirements.map(x=>`${x} -> test/m5-review.test.mjs`).join('\n'));
-console.log(closeRequirements.map(x=>`${x} -> test/m6-close.test.mjs`).join('\n'));
-console.log(statsRequirements.map(x=>`${x} -> test/m7-stats.test.mjs`).join('\n'));
+// REQ-TST-004: elenca i requisiti del PRD senza test.
+// Uscita 0 = ogni requisito (salvo quelli marcati "verifica manuale") ha almeno
+// un test che lo nomina; uscita 1 = la lista dei requisiti senza test non è vuota.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..');
+const prdPath = path.join(root, 'prd', 'prd-relay.md');
+const testDir = here;
+
+// Requisiti che per natura non sono automatizzabili in questa suite.
+// Motivo obbligatorio: la lista di "senza test" li esclude solo se hanno una ragione.
+const manual = {
+  'REQ-NFR-003': 'verifica manuale: runtime reale Windows 11 con git e Node dichiarati',
+  'REQ-NFR-004': 'verifica manuale: esecuzione della suite su Linux (i test Windows sono marcati con skip)'
+};
+
+const idRe = /REQ-([A-Z]+)-(\d{3})(?:\.\d+)?((?:\/\d{3})*)/g;
+const scenarioRe = /\bS-\d{2}\b/g;
+
+/** Tutti gli identificatori definiti nel PRD. */
+export function prdIdentifiers(text) {
+  const reqs = new Set();
+  const scenarios = new Set();
+  for (const m of text.matchAll(/\bREQ-[A-Z]+-\d{3}\b/g)) reqs.add(m[0]);
+  for (const m of text.matchAll(/\bS-\d{2}\b/g)) scenarios.add(m[0]);
+  return { reqs, scenarios };
+}
+
+/** Nomi dei test (primo argomento letterale) di un file sorgente di test. */
+export function testNames(source) {
+  const names = [];
+  const re = /(?<![.\w$])(?:test|it)\s*\(\s*(['"`])((?:\\.|(?!\1)[\s\S])*?)\1/g;
+  for (const m of source.matchAll(re)) names.push(m[2].replace(/\\(['"`])/g, '$1').replace(/\s+/g, ' '));
+  return names;
+}
+
+/**
+ * Identificatori citati in un nome di test.
+ * `REQ-CLS-011/020/030` vale per i tre id di REQ-CLS, come da uso corrente della suite.
+ */
+export function identifiersIn(name) {
+  const reqs = new Set();
+  for (const m of name.matchAll(idRe)) {
+    reqs.add(`REQ-${m[1]}-${m[2]}`);
+    for (const extra of m[3].split('/').filter(Boolean)) reqs.add(`REQ-${m[1]}-${extra}`);
+  }
+  const scenarios = new Set(name.match(scenarioRe) || []);
+  return { reqs, scenarios };
+}
+
+export function coverage({ prd, files }) {
+  const defined = prdIdentifiers(prd);
+  const byId = new Map(); // identificatore -> [file]
+  const testsWithoutId = [];
+  let testCount = 0;
+  for (const [file, source] of files) {
+    for (const name of testNames(source)) {
+      testCount += 1;
+      const { reqs, scenarios } = identifiersIn(name);
+      if (reqs.size === 0) testsWithoutId.push(`${file}: ${name}`);
+      for (const id of [...reqs, ...scenarios]) {
+        if (!byId.has(id)) byId.set(id, []);
+        if (!byId.get(id).includes(file)) byId.get(id).push(file);
+      }
+    }
+  }
+  const missing = [...defined.reqs].filter((id) => !byId.has(id)).sort();
+  const scenariosMissing = [...defined.scenarios].filter((id) => !byId.has(id)).sort();
+  const unknown = [...byId.keys()].filter((id) => !defined.reqs.has(id) && !defined.scenarios.has(id)).sort();
+  return { defined, byId, missing, scenariosMissing, unknown, testsWithoutId, testCount };
+}
+
+function main() {
+  const prd = fs.readFileSync(prdPath, 'utf8');
+  const files = fs
+    .readdirSync(testDir)
+    .filter((f) => f.endsWith('.test.mjs'))
+    .map((f) => [f, fs.readFileSync(path.join(testDir, f), 'utf8')]);
+  const result = coverage({ prd, files });
+
+  for (const [id, where] of [...result.byId.entries()].sort()) {
+    console.log(`${id} -> ${where.join(', ')}`);
+  }
+
+  const untested = [
+    ...result.missing.map((id) => ({ id, kind: 'REQ' })),
+    ...result.scenariosMissing.map((id) => ({ id, kind: 'S' }))
+  ];
+  const manualOnes = untested.filter((x) => manual[x.id]);
+  const blocking = untested.filter((x) => !manual[x.id]);
+
+  if (result.testsWithoutId.length) {
+    console.log('\nTest senza identificatore REQ- nel nome (REQ-TST-004):');
+    for (const line of result.testsWithoutId) console.log(`  ${line}`);
+  }
+  if (manualOnes.length) {
+    console.log('\nSenza test, ammessi come verifica manuale:');
+    for (const x of manualOnes) console.log(`  ${x.id} — ${manual[x.id]}`);
+  }
+  if (result.unknown.length) {
+    console.log('\nIdentificatori dei test assenti dal PRD:');
+    for (const id of result.unknown) console.log(`  ${id}`);
+  }
+  if (blocking.length) {
+    console.log('\nRequisiti senza test:');
+    for (const x of blocking) console.log(`  ${x.id}`);
+    console.log(`\n${blocking.length} requisito/i senza test. Per l'accettazione la lista deve essere vuota.`);
+    process.exitCode = 1;
+  } else {
+    console.log(`\nNessun requisito senza test (${result.testCount} test, ${result.defined.reqs.size} requisiti, ${result.defined.scenarios.size} scenari).`);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) main();

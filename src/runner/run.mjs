@@ -259,11 +259,11 @@ export async function mergeSequence(ctx) {
     // REQ-ALG-040..043: il merge di un fix task avvia l'analisi di impatto.
     if (task.kind === 'fix') {
       try { await applyFixImpact(root, config, feature.slug, task); }
-      catch (error) { console.error(`[relay] Avviso: ${M.planMapFailed(error.message)}`); }
+      catch (error) { console.error(M.warning(M.planMapFailed(error.message))); }
     }
     await git.removeTaskWorktree(root, config, feature.slug, padded(task.id));
     try { await mapCommand(root, config, undefined, [], { silent: true, source: integrationDir }); }
-    catch (error) { console.error(`[relay] Avviso: ${M.planMapFailed(error.message)}`); }
+    catch (error) { console.error(M.warning(M.planMapFailed(error.message))); }
     return { done: true, commit: merge.commit };
   });
 }

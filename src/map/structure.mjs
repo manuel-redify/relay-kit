@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { invalidPackageJson } from '../cli/messages.mjs';
 
 // Database e package.json: lettura condivisa dai provider `ts` e `generic`.
 export function detectDb(root, files, graph) {
@@ -37,7 +38,7 @@ export function readPackage(root) {
   if (!fs.existsSync(file)) return null;
   let pkg;
   try { pkg = JSON.parse(fs.readFileSync(file, 'utf8')); }
-  catch (error) { throw Object.assign(new Error(`package.json non valido in ${root}: ${error.message}`), { code: 'DATA' }); }
+  catch (error) { throw Object.assign(new Error(invalidPackageJson(root, error.message)), { code: 'DATA' }); }
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
   const lock = ['pnpm-lock.yaml', 'yarn.lock', 'package-lock.json', 'bun.lockb', 'bun.lock'].find((l) => fs.existsSync(path.join(root, l)));
   return {

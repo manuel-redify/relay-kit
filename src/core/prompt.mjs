@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { relayDir } from './paths.mjs';
 import { estimateTokens } from '../map/tokens.mjs';
+import { unknownPlaceholder, roleMissing, agentsTruncated } from '../cli/messages.mjs';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -11,7 +12,7 @@ export function substitute(template, variables) {
   return String(template).replace(/\{\{([^{}]+)\}\}/g, (whole, name) => {
     const key = name.trim();
     if (!Object.prototype.hasOwnProperty.call(variables ?? {}, key)) {
-      throw Object.assign(new Error(`Segnaposto sconosciuto nel modello: {{${key}}}`), { code: 'USAGE' });
+      throw Object.assign(new Error(unknownPlaceholder(key)), { code: 'USAGE' });
     }
     return String(variables[key]);
   });
@@ -24,7 +25,7 @@ export async function loadRole(root, role) {
     try { return await fs.readFile(file, 'utf8'); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  throw Object.assign(new Error(`File di ruolo non trovato: roles/${role}.md`), { code: 'ENVIRONMENT' });
+  throw Object.assign(new Error(roleMissing(role)), { code: 'ENVIRONMENT' });
 }
 
 // REQ-ALG-080.2: AGENTS.md della cartella principale, oltre limits.agentsMdMaxTokens si tronca con avviso.
@@ -43,7 +44,7 @@ export async function composePrompt(root, role, variables, options = {}) {
   const warnings = [];
   const agents = await agentsRules(root, options.limits);
   if (agents.text !== null) {
-    if (agents.truncated) warnings.push(`AGENTS.md oltre ${agents.limit} token: testo troncato.`);
+    if (agents.truncated) warnings.push(agentsTruncated(agents.limit));
     parts.push(`# Regole del progetto\n\n${agents.text}`);
   }
   if (options.contract) parts.push(String(options.contract).trimEnd());

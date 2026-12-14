@@ -1,4 +1,78 @@
-import fs from 'node:fs/promises'; import path from 'node:path'; import { execFile } from 'node:child_process'; import { promisify } from 'node:util'; import { DEFAULTS,saveConfig } from './config.mjs'; import { relayDir,configPath } from './paths.mjs';
-const exec=promisify(execFile); const dirs=['masterplans','features','codemap/modules','roles','prompts','runtime','stats','locks'];
-async function command(root,args){try{return (await exec('git',args,{cwd:root})).stdout.trim();}catch{return null;}}
-export async function init(root){if(!(await command(root,['rev-parse','--is-inside-work-tree']))||!(await command(root,['rev-parse','HEAD'])))throw Object.assign(new Error('La cartella non è un repository git con almeno un commit.'),{code:'ENVIRONMENT'});await fs.mkdir(relayDir(root),{recursive:true});for(const d of dirs)await fs.mkdir(path.join(relayDir(root),d),{recursive:true});let config=DEFAULTS;try{config={...DEFAULTS,...JSON.parse(await fs.readFile(configPath(root),'utf8'))};}catch{}const pkg=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8').catch(()=>'{"scripts":{}}'));const manager=await fs.stat(path.join(root,'pnpm-lock.yaml')).then(()=> 'pnpm').catch(()=>fs.stat(path.join(root,'yarn.lock')).then(()=> 'yarn').catch(()=>fs.stat(path.join(root,'bun.lock')).then(()=> 'bun').catch(()=> 'npm')));for(const k of ['typecheck','lint','test','build'])if(!config.gates[k]&&pkg.scripts?.[k])config.gates[k]=`${manager} run ${k}`;await saveConfig(root,config);const gi=path.join(root,'.gitignore');let text=await fs.readFile(gi,'utf8').catch(()=> '');if(!text.split(/\r?\n/).includes('.relay/'))await fs.writeFile(gi,(text.endsWith('\n')||!text?text:text+'\n')+'.relay/\n');return {manager,gates:config.gates};}
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { DEFAULTS, mergeConfig, saveConfig } from './config.mjs';
+import { configPath } from './paths.mjs';
+import { initNotGit } from '../cli/messages.mjs';
+
+const exec = promisify(execFile);
+// 6.4: cartelle vuote comprese (REQ-INIT-002).
+const dirs = ['masterplans', 'features', 'codemap/modules', 'roles', 'prompts', 'runtime', 'stats', 'locks'];
+const locks = [['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['bun.lock', 'bun'], ['bun.lockb', 'bun']];
+
+async function command(root, args) { try { return (await exec('git', args, { cwd: root })).stdout.trim(); } catch { return null; } }
+async function exists(file) { return fs.stat(file).then(() => true).catch(() => false); }
+
+// REQ-INIT-006: gestore di pacchetti dal file di blocco; senza file di blocco è npm.
+async function packageManager(root) {
+  for (const [file, manager] of locks) if (await exists(path.join(root, file))) return manager;
+  return 'npm';
+}
+
+// REQ-INIT-007: gate da package.json, con il fallback del typecheck su typescript + tsconfig.
+function detectGates(pkg, manager, hasTsconfig) {
+  const gates = {};
+  for (const name of ['typecheck', 'lint', 'test', 'build']) {
+    if (pkg.scripts?.[name]) gates[name] = `${manager} run ${name}`;
+  }
+  if (!gates.typecheck && hasTsconfig && (pkg.dependencies?.typescript || pkg.devDependencies?.typescript)) {
+    gates.typecheck = manager === 'pnpm' ? 'pnpm exec tsc --noEmit'
+      : manager === 'yarn' ? 'yarn tsc --noEmit'
+      : manager === 'bun' ? 'bunx tsc --noEmit'
+      : 'npx tsc --noEmit';
+  }
+  return gates;
+}
+
+// REQ-INIT-002/009: crea le cartelle e registra quelle davvero nuove.
+async function makeDir(root, segments, created) {
+  const target = path.join(root, segments);
+  const before = await exists(target);
+  await fs.mkdir(target, { recursive: true });
+  if (!before) created.push(path.relative(root, target).split(path.sep).join('/') + '/');
+}
+
+export async function init(root) {
+  if (!(await command(root, ['rev-parse', '--is-inside-work-tree'])) || !(await command(root, ['rev-parse', 'HEAD']))) {
+    throw Object.assign(new Error(initNotGit), { code: 'ENVIRONMENT' });
+  }
+  const created = [];
+  await makeDir(root, '.relay', created);
+  for (const dir of dirs) await makeDir(root, path.join('.relay', dir), created);
+
+  // REQ-INIT-008: merge profondo, così un secondo lancio non cambia i valori già presenti.
+  let config = mergeConfig({}, DEFAULTS);
+  try { config = mergeConfig(config, JSON.parse(await fs.readFile(configPath(root), 'utf8'))); } catch {}
+  let pkg = { scripts: {} };
+  try { pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')); } catch {}
+  const manager = await packageManager(root);
+  const detected = detectGates(pkg, manager, await exists(path.join(root, 'tsconfig.json')));
+  const configExisted = await exists(configPath(root));
+  if (!configExisted) created.push('.relay/config.json');
+  for (const [name, value] of Object.entries(detected)) if (!config.gates[name]) config.gates[name] = value;
+  await saveConfig(root, config);
+
+  // REQ-INIT-004: la riga `.relay/` in .gitignore, creando il file se manca.
+  const gitignore = path.join(root, '.gitignore');
+  const gitignoreExisted = await exists(gitignore);
+  let text = await fs.readFile(gitignore, 'utf8').catch(() => '');
+  if (!text.split(/\r?\n/).includes('.relay/')) {
+    await fs.writeFile(gitignore, `${text}${text.endsWith('\n') || !text ? text : '\n'}.relay/\n`);
+    if (!gitignoreExisted) created.push('.gitignore');
+  }
+
+  // REQ-INIT-005: AGENTS.md non viene creato né cambiato, solo segnalato se manca.
+  const agentsMd = await exists(path.join(root, 'AGENTS.md'));
+  return { created, manager, gates: config.gates, agentsMd, next: 'relay plan-prd <file>' };
+}

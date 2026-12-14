@@ -3,6 +3,7 @@ import path from 'node:path';
 import { composePrompt, externalMessage } from '../core/prompt.mjs';
 import { runOpenCode, quotaHit } from '../integrations/opencode.mjs';
 import { extractJson } from '../review/verdict.mjs';
+import { jsonMissing, jsonInvalid, distillNotObject, distillItemsList, distillItemsRange, distillItemNoText, distillDestinationInvalid, distillInvalid } from '../cli/messages.mjs';
 
 // REQ-CLS-050: le sezioni `## Scoperte` dei file di task.
 export function scoperteOf(text) {
@@ -39,20 +40,20 @@ export async function collectLearnings(dir, finalLearnings = []) {
 // Regole dell'appendice B.4: da 3 a 10 voci oppure la lista vuota.
 export function parseDistill(text) {
   const raw = extractJson(text);
-  if (raw === null) return { ok: false, error: 'Nessun oggetto JSON nella risposta' };
+  if (raw === null) return { ok: false, error: jsonMissing };
   let data;
   try { data = JSON.parse(raw); }
-  catch (error) { return { ok: false, error: `JSON non valido: ${error.message}` }; }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'Il risultato deve essere un oggetto' };
-  if (!Array.isArray(data.items)) return { ok: false, error: 'items deve essere una lista' };
+  catch (error) { return { ok: false, error: jsonInvalid(error.message) }; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: distillNotObject };
+  if (!Array.isArray(data.items)) return { ok: false, error: distillItemsList };
   const items = data.items;
   if (items.length && (items.length < 3 || items.length > 10)) {
-    return { ok: false, error: `items deve avere da 3 a 10 voci: ${items.length}` };
+    return { ok: false, error: distillItemsRange(items.length) };
   }
   for (const item of items) {
-    if (typeof item?.text !== 'string' || !item.text.trim()) return { ok: false, error: 'voce senza text' };
+    if (typeof item?.text !== 'string' || !item.text.trim()) return { ok: false, error: distillItemNoText };
     if (!['knowledge', 'agents'].includes(item.destination)) {
-      return { ok: false, error: `destination non valida: ${String(item.destination)}` };
+      return { ok: false, error: distillDestinationInvalid(String(item.destination)) };
     }
   }
   return { ok: true, items };
@@ -101,7 +102,7 @@ export async function distillLearnings({ root, config, cwd, slug, dir, finalLear
   if (!parsed.ok) {
     return {
       items: [],
-      warning: `Distillazione non valida dopo due tentativi: lista vuota. ${parsed.error}`,
+      warning: distillInvalid(parsed.error),
       runs,
       quota: false,
     };
