@@ -13,11 +13,26 @@ Per il ciclo completo servono inoltre Pi, OpenCode e un server locale llama (ved
 
 ## Installazione
 
-Dal repository:
+### In un progetto
+
+Dal repository del progetto, installa relay come dipendenza di sviluppo:
+
+```bash
+npm install -D https://github.com/manuel-redify/relay-kit   # es. github:manuel-redify/relay-kit
+npx relay init                    # crea .relay/, config.json, .gitignore
+```
+
+L'installazione aggiunge `"relay"` a `package.json` e `package-lock.json` del progetto e porta con sé le sole dipendenze runtime di relay (`yaml` e `typescript`): tutto il resto usa i moduli integrati di Node.js.
+
+Il comando `relay` non viene messo sul `PATH`: usalo con `npx relay <comando>` (come sopra) oppure aggiungi uno script in `package.json`, per esempio `"relay": "relay"`, e invocalo con `npm run relay -- <comando>`.
+
+### Sviluppo di relay stesso
+
+Dal repository di relay:
 
 ```bash
 npm install        # installa le sole dipendenze: yaml e typescript
-npm link           # collega il comando `relay` (oppure usa `node bin/relay.mjs`)
+npm link           # collega il comando `relay` sul PATH (oppure usa `node bin/relay.mjs`)
 ```
 
 Verifica:
@@ -26,7 +41,7 @@ Verifica:
 relay --help
 ```
 
-Nessun'altra dipendenza è richiesta: tutto il resto usa i moduli integrati di Node.js.
+Con `npm link` (o un'installazione globale `npm install -g <url>`) il comando `relay` è disponibile direttamente, senza `npx`.
 
 ## Comandi
 
@@ -69,7 +84,7 @@ Con `--verbose` relay scrive ogni comando esterno che lancia, con durata e codic
 
 ## Esempio completo
 
-Da un repository nuovo fino alla chiusura di una feature.
+Da un repository nuovo fino alla chiusura di una feature. Gli esempi usano `relay` sul `PATH` (installazione globale o `npm link`): con l'installazione locale nel progetto sostituisci `relay` con `npx relay`.
 
 ```bash
 # 1. Progetto git con almeno un commit
