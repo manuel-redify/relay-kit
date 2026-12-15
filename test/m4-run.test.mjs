@@ -518,12 +518,17 @@ test('S-10 REQ-RUN-012: run con server non disponibile', async () => {
     await assert.rejects(runCommand(root, config, { json: true }), (error) => {
       assert.equal(error.code, 'ENVIRONMENT');
       assert.match(error.message, /Server locale non raggiungibile/);
+      assert.ok(error.message.includes(`http://127.0.0.1:${port}/v1`), 'il messaggio indica il baseUrl');
+      assert.match(error.message, /Avvialo manualmente/);
+      assert.doesNotMatch(error.message, /Avvialo con/);
       return true;
     });
     assert.equal(process.exitCode, undefined, 'il codice 5 lo imposte il binario');
     const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
     assert.equal(state.keys.server_down, 'server_down:');
-    assert.match(state.history.find((item) => item.event === 'server_down').text, /Server locale non raggiungibile/);
+    const notifica = state.history.find((item) => item.event === 'server_down').text;
+    assert.match(notifica, /Server locale non raggiungibile/);
+    assert.doesNotMatch(notifica, /configura local\.server\.exe/);
     assert.equal((await events(root)).length, 0);
   } finally {
     box.restore();
@@ -534,6 +539,15 @@ test('S-10 REQ-RUN-012: run con server non disponibile', async () => {
   const failure = await exec(process.execPath, [bin, 'run', '--root', root], { cwd: root }).catch((error) => error);
   assert.equal(failure.code, 5);
   assert.match(String(failure.stderr), /Server locale non raggiungibile/);
+  assert.match(String(failure.stderr), /Avvialo manualmente/);
+  await write(root, '.relay/config.json', JSON.stringify({ local: { server: { baseUrl: `http://127.0.0.1:${port}/v1`, autostart: false, exe: 'llama.exe', args: ['serve'] } } }));
+  const withExe = await exec(process.execPath, [bin, 'run', '--root', root], { cwd: root }).catch((error) => error);
+  assert.equal(withExe.code, 5);
+  assert.match(String(withExe.stderr), /Avvialo con: llama\.exe serve/);
+  await write(root, '.relay/config.json', JSON.stringify({ local: { server: { baseUrl: `http://127.0.0.1:${port}/v1`, autostart: true } } }));
+  const autoNoExe = await exec(process.execPath, [bin, 'run', '--root', root], { cwd: root }).catch((error) => error);
+  assert.equal(autoNoExe.code, 5);
+  assert.match(String(autoNoExe.stderr), /local\.server\.exe mancante/);
 });
 
 test('S-11 REQ-RUN-044 REQ-SEC-002: run interrotto ripristina il task', async () => {

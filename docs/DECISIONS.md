@@ -41,6 +41,7 @@
 - L'evento `attempt` si registra quando l'esito è definitivo (gate rosso, merge conflittuale, gate di integrazione rosso, merge riuscito): su interruzione o server non disponibile il tentativo non viene contato.
 - `integrationGate` restituisce `passed` (come `taskGates`): il ciclo controlla `gate.passed`; un controllo su `gate.ok`, proprietà inesistente, segnava sempre rosso il gate di integrazione.
 - Nei test `local.piCommand` punta a un `pi.cmd` finto che lancia lo script Node con `%*`: `runPi` costruisce la riga di comando con i flag verificati e la shell la passa intera allo script.
+- Quando `local.server.exe` manca, `serverStartCommand` restituisce `null` e `run` stampa come avviare il server manualmente invece di presentare il suggerimento di configurazione come se fosse il comando (REQ-ERR-005); `startServer` rifiuta `autostart` senza `exe` con un errore di ambiente.
 
 # Decisioni M5
 

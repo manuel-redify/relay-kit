@@ -125,8 +125,8 @@ async function prepareServer(root, config) {
     await notify(root, 'server_down', { active: false }, config);
   } else if (!config.local.server.autostart) {
     const command = serverStartCommand(config);
-    await notifyRun(root, config, 'server_down', { command });
-    throw environment(M.runServerDown(command));
+    await notifyRun(root, config, 'server_down', command ? { command } : {});
+    throw environment(command ? M.runServerDown(baseUrl, command) : M.runServerDownNoExe(baseUrl));
   } else {
     child = await startServer(config);
   }

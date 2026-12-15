@@ -41,7 +41,8 @@ export const planMasterUnreadable=(file,message)=>`Masterplan non leggibile dopo
 export const planApprove=(scope)=>`relay approve ${scope}`;
 export const runUsage='Uso: relay run [--feature <slug>] [--max-tasks N] [--watch] [--dry-run]';
 export const runQueueEmpty='Coda vuota';
-export const runServerDown=(command)=>`Server locale non raggiungibile. Avvialo con: ${command}`;
+export const runServerDown=(baseUrl,command)=>`Server locale non raggiungibile su ${baseUrl}. Avvialo con: ${command}`;
+export const runServerDownNoExe=(baseUrl)=>`Server locale non raggiungibile su ${baseUrl}. Avvialo manualmente oppure imposta local.server.exe e local.server.autostart in .relay/config.json`;
 export const runNoFeature=(slug)=>`Feature non trovata: ${slug}`;
 export const runBadMaxTasks=(value)=>`Valore non valido per --max-tasks: ${value}`;
 export const runSummary=(value)=>`Riepilogo: ${value.merged} task uniti, ${value.escalated} task escalate, ${value.attempts} tentativi, ${value.seconds}s`;
@@ -148,7 +149,7 @@ export const serverStartFailed=(message,command)=>`Avvio del server non riuscito
 export const serverStoppedEarly=(code,command)=>`Il server si è fermato subito dopo l'avvio (codice ${code}). Comando: ${command}`;
 export const serverNotReady=(seconds,command)=>`Il server non è pronto entro ${seconds}s. Comando: ${command}`;
 export const serverNoModels='Il server non elenca modelli: imposta local.modelId in .relay/config.json.';
-export const serverNoExe='configura local.server.exe in .relay/config.json';
+export const serverNoExe='local.server.exe mancante in .relay/config.json: impostalo per usare local.server.autostart';
 
 // --- M8: motivi di eseguibilità e azioni richieste (REQ-NFR-005, REQ-NXT-002) ---
 export const reasonNotExecutable='stato non eseguibile';

@@ -45,13 +45,14 @@ export async function listModels(baseUrl) {
 
 export function serverStartCommand(config) {
   const server = config.local?.server ?? {};
-  if (!server.exe) return serverNoExe;
+  if (!server.exe) return null;
   return [server.exe, ...(server.args ?? [])].join(' ');
 }
 
 // REQ-RUN-002.4: avvio del server e attesa fino a local.server.startTimeoutSeconds.
 export async function startServer(config) {
   const server = config.local.server;
+  if (!server.exe) throw environment(serverNoExe);
   const child = spawnLine(server.exe, server.args ?? [], {
     env: filteredEnv(config),
     stdio: ['ignore', 'ignore', 'ignore'],
