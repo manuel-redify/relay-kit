@@ -69,6 +69,23 @@ Opzioni comuni (tutti i comandi): `--root <cartella>`, `--json`, `--no-color`, `
 
 Con `--verbose` relay scrive ogni comando esterno che lancia, con durata e codice di uscita. Con `--json` lo stdout contiene solo JSON: i messaggi di avanzamento vanno sul canale degli errori.
 
+### Modalità interactive (`--mode interactive`)
+
+Di default `plan-prd` e `plan` generano il prompt del planner e lo salvano in `.relay/prompts/<comando>-<slug>.md`, poi ti dicono come usarlo a mano (modalità `print`, predefinita). Con `--mode interactive` relay scrive lo stesso prompt e poi **avvia subito il planner**, così la sessione parte da solo:
+
+```bash
+relay plan-prd prd.md --mode interactive
+relay plan <slug> --mode interactive
+relay plan <slug> --brief "descrizione" --mode interactive
+```
+
+- **Comandi validi:** solo `plan-prd` e `plan`. Per gli altri comandi l'opzione non esiste; un valore diverso da `print` o `interactive` termina con codice 2 (`Modalità non valida: ...`).
+- **Prerequisito:** `cloud.plannerCommand` in `.relay/config.json` (default `null`). Senza, relay avvisa (`cloud.plannerCommand non è configurato: uso la modalità print.`) e continua in modalità `print`.
+- **Segnaposto:** il comando può usare `{model}` (sostituito da `cloud.models.planner`), `{promptFile}` (file del prompt scritto) e `{cwd}` (cartella del progetto). Esempio: `opencode run --model {model} {promptFile}`.
+- **Alla fine:** il processo del planner è ereditato in `stdio` e il suo codice di uscita viene riferito (`La sessione del planner è terminata con il codice N.`). Poi relay valida subito il risultato: se ci sono errori esce con codice 1, altrimenti stampa il comando di `relay approve` da eseguire.
+
+In `--json` il risultato include `mode` e `session: true` quando la sessione è partita, più `exitCode` del planner.
+
 ### Codici di uscita
 
 | Codice | Significato |
@@ -99,7 +116,8 @@ relay init
 relay plan-prd prd.md
 
 # 4. Pianificazione della feature: apri una sessione di OpenCode nel progetto
-#    e chiedi di leggere il file del prompt stampato (o usa --mode interactive);
+#    e chiedi di leggere il file del prompt stampato (oppure usa --mode interactive,
+#    che avvia il planner subito: vedi "Modalità interactive" sopra);
 #    poi controlla e approva
 relay validate
 relay approve <prd>          # approva il masterplan
