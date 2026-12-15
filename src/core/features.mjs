@@ -5,6 +5,7 @@ import { parseFrontmatter } from './frontmatter.mjs';
 import { featurePhase, actionsRequired } from './calculations.mjs';
 import { readMasters } from './masterplan.mjs';
 import { validate } from './validator.mjs';
+import { renderPlanTables } from './planTable.mjs';
 
 // Legge una feature con piano, stato e task. Usato da status, approve, next e run.
 export async function readFeatures(root) {
@@ -31,6 +32,9 @@ export async function readFeatures(root) {
 
 // Azioni richieste correnti (sezione 9.15) per il file ATTENZIONE.md.
 export async function currentActions(root, config) {
+  // REQ-ALG-124: le tabelle vanno aggiornate prima di validare, altrimenti i fix task
+  // appena creati sembrano una tabella desincronizzata.
+  await renderPlanTables(root);
   const validation = await validate(root, config);
   const masters = await readMasters(root);
   const features = (await readFeatures(root)).map((feature) => ({

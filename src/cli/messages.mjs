@@ -213,6 +213,8 @@ export const validatorMessages = {
   unknownTaskDep: 'dipendenza task inesistente',
   taskCycle: 'ciclo nelle dipendenze dei task',
   acNotCovered: (id) => `criterio ${id} non coperto`,
+  planTaskSectionMissing: 'sezione ## Task mancante: esegui `relay status` per generarla',
+  planTaskTableStale: (missing, extra) => `tabella ## Task desincronizzata (mancanti: ${missing.join(', ') || '-'}, superflue: ${extra.join(', ') || '-'}): esegui \`relay status\``,
   multipleActive: 'più di una feature attiva',
 };
 

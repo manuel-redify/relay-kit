@@ -9,6 +9,7 @@ import { schema } from '../src/core/schema.mjs';
 import { validate } from '../src/core/validator.mjs';
 import { DEFAULTS, loadConfig } from '../src/core/config.mjs';
 import { writeAtomic } from '../src/core/atomic.mjs';
+import { renderPlanTables } from '../src/core/planTable.mjs';
 import { main } from '../src/cli/router.mjs';
 
 test('REQ-FMT-001/REQ-FMT-002: frontmatter YAML letto e corpo preservato', () => {
@@ -39,6 +40,7 @@ async function sectionFixture(taskBody) {
     '---\nfeature: cart\ntitle: Carrello\nstatus: draft\nacceptance:\n  - id: AC-1\n    text: Test\n    verify: auto\n---\n\n## Obiettivo\n\nPiano.\n', 'utf8');
   await writeFile(path.join(fdir, 'tasks', '001-render.md'),
     `---\nid: 001\nfeature: cart\ntitle: Render\nstatus: todo\nexecutor: local\nfiles: [src/a.js]\ntest_cmd: npm test\ncovers: [AC-1]\n---\n\n${taskBody}`, 'utf8');
+  await renderPlanTables(root);
   return root;
 }
 async function sectionIssues(taskBody) {

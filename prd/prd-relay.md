@@ -375,7 +375,7 @@ Campi del frontmatter.
 
 Ogni voce di `acceptance` ha `id` (formato `AC-n`, unico), `text` (testo) e `verify` (`auto` o `manual`).
 
-Il corpo deve contenere la sezione `## Obiettivo`. Il corpo può contenere altre sezioni.
+Il corpo deve contenere la sezione `## Obiettivo`. Il corpo può contenere altre sezioni, ma deve contenere anche la sezione `## Task` con la tabella dei task: una riga per task con id, titolo, esecutore (`local` o `cloud`), rischio, dipendenze, file e criteri di accettazione (solo gli id `AC-n`). La sezione è generata da relay tra i marker `<!-- relay:tasks:begin -->` e `<!-- relay:tasks:end -->`, la riscrive dai frontmatter dei task e il planner non la modifica.
 
 ### 7.5 Task `tasks/NNN-nome.md`
 
@@ -686,6 +686,8 @@ Una feature è attiva se è `in_esecuzione`, `pronta_per_chiusura` o `in_chiusur
 
 **REQ-ALG-123.** Il file `MASTERPLAN.md` deve elencare i soli PRD attivi con il numero di feature chiuse su totali, e l'elenco delle azioni richieste della sezione 9.15.
 
+**REQ-ALG-124.** relay deve riscrivere la sezione `## Task` di ogni `PLAN.md` negli stessi momenti di REQ-ALG-120 e REQ-STA-001. `relay status` deve riscriverla prima di validare.
+
 ---
 
 ## 10. Specifica dei comandi
@@ -761,6 +763,7 @@ Verifica: in un repository di prova con `pnpm-lock.yaml` e script `test` e `lint
 | Configurazione | JSON valido. Chiavi sconosciute: avviso |
 | Masterplan | Schema della sezione 7.3. Slug unici tra tutti i masterplan attivi. Le dipendenze esistono. Nessun ciclo tra feature. Se `status` è `approved` e l'hash non corrisponde ai file in `sources`: avviso |
 | Piano | Schema della sezione 7.4. Il nome della cartella è uguale a `feature`. Gli id `AC-n` sono unici |
+| Piano, tabella | La sezione `## Task` esiste e le sue righe corrispondono ai task della feature |
 | Task, campi | Schema della sezione 7.5. L'id nel nome del file è uguale all'id nel frontmatter. `feature` è uguale alla cartella |
 | Task, file | I percorsi sono relativi e non contengono `..`. Un task locale ha al massimo `limits.maxFilesLocalTask` file |
 | Task, test | Un task locale ha `test_cmd` |
@@ -1022,6 +1025,8 @@ Verifica: usa un progetto Next.js di prova con 30 file o più. L'indice rispetta
 **REQ-PLN-021.** Con `--mode interactive` relay deve avviare il comando del file di configurazione `cloud.plannerCommand`. Il comando è un modello di testo con i segnaposto `{model}`, `{promptFile}` e `{cwd}`. Se `cloud.plannerCommand` è nullo, relay deve usare la modalità `print` e deve scrivere un avviso.
 
 **REQ-PLN-022.** relay non deve leggere né analizzare la conversazione del planner.
+
+**REQ-PLN-023.** `relay plan` deve creare il `PLAN.md` con la sezione `## Task` e deve riscriverla dopo la sessione, prima di `relay validate`.
 
 Verifica: con un programma finto come `plannerCommand`, `relay plan` crea la cartella della feature, scrive il prompt con tutti i segnaposto sostituiti, e al ritorno esegue la validazione.
 

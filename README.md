@@ -104,6 +104,7 @@ relay plan-prd prd.md
 relay validate
 relay approve <prd>          # approva il masterplan
 relay plan <slug>            # scrive .relay/features/<slug>/PLAN.md e i task
+relay status                 # rigenera indici e la tabella dei task di PLAN.md
 relay validate
 relay approve <slug>         # approva il piano: i task diventano eseguibili
 
@@ -139,7 +140,7 @@ I file prodotti lungo il percorso:
   masterplans/<prd>.md         generato
   codemap/                     index.md, modules/, graph.json
   templates/                   copia dei template del pacchetto (init non sovrascrive)
-  features/<slug>/PLAN.md      piano approvato
+  features/<slug>/PLAN.md      piano: obiettivo e tabella dei task (generata da relay)
   features/<slug>/tasks/NNN-nome.md
   features/<slug>/LOG.md       storico del task
   stats/runs.jsonl             eventi delle esecuzioni

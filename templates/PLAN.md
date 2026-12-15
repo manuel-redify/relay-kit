@@ -17,3 +17,9 @@ Descrizione sintetica dell'obiettivo della feature (2-4 frasi).
 
 ## Fuori scope
 - Ciò che non rientra in questa feature.
+
+## Task
+
+<!-- relay:tasks:begin -->
+_Nessun task._
+<!-- relay:tasks:end -->

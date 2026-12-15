@@ -15,6 +15,7 @@ import { validate, REQUIRED_SECTIONS } from '../src/core/validator.mjs';
 import { schema, SCHEMAS } from '../src/core/schema.mjs';
 import { STATES } from '../src/core/calculations.mjs';
 import { parseFrontmatter } from '../src/core/frontmatter.mjs';
+import { renderPlanTables } from '../src/core/planTable.mjs';
 import { filteredEnv } from '../src/integrations/env.mjs';
 import { taskGates, runGate, appendGateLog, integrationGate } from '../src/integrations/gates.mjs';
 import { finalGate } from '../src/close/gate.mjs';
@@ -112,6 +113,7 @@ async function featureFixture(root, slug, taskOverrides = {}) {
     '## Obiettivo', '', 'Portare a termine la feature di prova.', '',
   ].join('\n'));
   await write(root, `.relay/features/${slug}/tasks/001-task.md`, taskMd(slug, 1, taskOverrides));
+  await renderPlanTables(root);
   await fs.mkdir(path.join(root, '.relay', 'locks'), { recursive: true });
   return root;
 }
@@ -428,11 +430,33 @@ test('REQ-VAL-006: valida 200 task in meno di 1 secondo', async () => {
   for (let id = 2; id <= 200; id += 1) {
     await write(root, `.relay/features/demo/tasks/${String(id).padStart(3, '0')}-task.md`, taskMd('demo', id));
   }
+  await renderPlanTables(root);
   const started = Date.now();
   const issues = await validate(root, DEFAULTS);
   const elapsed = Date.now() - started;
   assert.deepEqual(issues, [], 'REQ-VAL-006: i 200 task sono validi');
   assert.ok(elapsed < 1000, `REQ-VAL-006: ${elapsed} ms per 200 task`);
+});
+
+test('REQ-VAL-002: la sezione ## Task mancante o desincronizzata è un errore', async () => {
+  const root = await tempDir('valtab');
+  await featureFixture(root, 'cart');
+  const planFile = path.join(root, '.relay', 'features', 'cart', 'PLAN.md');
+  assert.deepEqual(await validate(root, DEFAULTS), [], 'REQ-VAL-002: la tabella generata è valida');
+
+  const base = await fs.readFile(planFile, 'utf8');
+  await fs.writeFile(planFile, base.replace(/\n## Task[\s\S]*$/, '\n'), 'utf8');
+  const missing = await validate(root, DEFAULTS);
+  assert.ok(missing.some((issue) => issue.message.includes('sezione ## Task mancante')), 'REQ-VAL-002: sezione assente');
+  assert.ok(missing.some((issue) => issue.message.includes('relay status')), 'REQ-VAL-002: il messaggio indica il comando per rigenerarla');
+
+  await renderPlanTables(root);
+  await write(root, '.relay/features/cart/tasks/002-task.md', taskMd('cart', 2));
+  const stale = await validate(root, DEFAULTS);
+  assert.ok(stale.some((issue) => issue.message.includes('desincronizzata') && issue.message.includes('002')), 'REQ-VAL-002: riga del nuovo task mancante');
+
+  await renderPlanTables(root);
+  assert.deepEqual(await validate(root, DEFAULTS), [], 'REQ-VAL-002: dopo la rigenerazione è di nuovo valida');
 });
 
 // --- Schema (REQ-SCH) ---

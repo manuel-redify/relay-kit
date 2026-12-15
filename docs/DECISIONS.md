@@ -117,3 +117,11 @@
 - REQ-ERR-001: `bin/relay.mjs` accoda messaggio e stack in `<root>/.relay/relay-error.log` (best effort) e tiene su stderr solo il messaggio breve; la mappa dei codici resta USAGE→2, ENVIRONMENT→5, LOCK→6, default→1.
 - REQ-ALG-122: `featureActions(feature, config)` è estratto da `actionsRequired` in `src/core/calculations.mjs` e usato da `renderIndexes` quando `approve` passa la lista delle azioni vuota: il masterplan per PRD riporta comunque fase, percentuali, bloccati e azione di ciascuna feature.
 - Init e template: `relay init` crea `.relay/templates/` e vi copia i file di `templates/` del pacchetto. Un file già presente non viene mai sovrascritto, come per `config.json` (REQ-INIT-008), così l'utente può personalizzare i template; la sezione 6.4 e REQ-INIT-002 del PRD sono state aggiornate di conseguenza. La radice del pacchetto è ora `packageRoot` in `src/core/paths.mjs`, condivisa da `init` e `prompt`.
+
+# Decisioni successive a M8 — tabella dei task in PLAN.md
+
+- La sezione `## Task` di `PLAN.md` è generata da relay (`src/core/planTable.mjs`) tra i marker `<!-- relay:tasks:begin -->` e `<!-- relay:tasks:end -->`, a partire dai frontmatter dei task: id, titolo, esecutore, rischio, dipendenze, file e id dei criteri coperti. Il planner non la scrive (REQ-PLN-023).
+- La riscrittura è agganciata a `renderIndexes`, quindi vale per status, approve, resume, run, review, close e close-prd (REQ-ALG-124), e avviene anche a fine sessione di `relay plan`. `relay status` e `currentActions` rigenerano prima di validare, così i fix task appena creati non appaiono come tabella desincronizzata.
+- `validate` segnala come errore la sezione assente o le righe che non corrispondono ai task, con l'istruzione di eseguire `relay status`: il validatore resta in sola lettura e nessun comando ripara i propri errori.
+- La sezione `## Task` viene sempre riscritta in fondo al corpo: `close` e `finalReview` leggono `## Obiettivo` con una regex che si ferma alla prossima intestazione, e l'ordine delle sezioni scritte dal planner non deve dipendere da relay.
+- I fixture dei test che costruiscono una feature chiamano `renderPlanTables` dopo aver scritto i task: la tabella è un prodotto del codice reale, non una copia scritta a mano da mantenere.

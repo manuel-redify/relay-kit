@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { main } from '../src/cli/router.mjs';
 import { DEFAULTS } from '../src/core/config.mjs';
 import { parseFrontmatter } from '../src/core/frontmatter.mjs';
+import { renderPlanTables } from '../src/core/planTable.mjs';
 
 const exec = promisify(execFile);
 const repoRoot = process.cwd();
@@ -103,6 +104,7 @@ async function featureFixture(root, slug, { planStatus = 'approved', tasks = [{ 
     await write(root, `.relay/features/${slug}/tasks/${String(task.id).padStart(3, '0')}-task.md`,
       taskMd(slug, task.id, task.overrides ?? {}));
   }
+  await renderPlanTables(root);
   await fs.mkdir(path.join(root, '.relay', 'locks'), { recursive: true });
   return root;
 }
@@ -184,6 +186,24 @@ test('REQ-STA-005: status finisce in meno di 1 secondo con 200 task', async () =
   const elapsed = Date.now() - started;
   assert.equal(result.error, null, 'REQ-STA-005: status completato');
   assert.ok(elapsed < 1000, `REQ-STA-005: ${elapsed} ms per 200 task`);
+});
+
+// REQ-ALG-124: la sezione ## Task di PLAN.md è riscritta dai comandi che riscrivono gli indici.
+test('REQ-ALG-124: status riscrive la sezione ## Task e la riscrittura è idempotente', async () => {
+  const root = await tempDir('alg124');
+  await masterFixture(root, { status: 'approved' });
+  await featureFixture(root, 'cart');
+  const planFile = path.join(root, '.relay', 'features', 'cart', 'PLAN.md');
+  const generated = await fs.readFile(planFile, 'utf8');
+  assert.match(generated, /\| 001 \| Task di prova \| local \| normal \|/, 'REQ-ALG-124: la riga del task è presente');
+  await fs.writeFile(planFile, generated.replace(/\n## Task[\s\S]*$/, '\n'), 'utf8');
+  const result = await runMain(['status', '--root', root]);
+  assert.equal(result.error, null, 'REQ-ALG-124: status completato');
+  assert.ok(result.out.some((line) => line.includes('Validazione: 0 errori')), 'REQ-ALG-124: status valida dopo la riscrittura');
+  const restored = await fs.readFile(planFile, 'utf8');
+  assert.match(restored, /\| 001 \| Task di prova \| local \| normal \|/, 'REQ-ALG-124: sezione riscritta');
+  await runMain(['status', '--root', root]);
+  assert.equal(await fs.readFile(planFile, 'utf8'), restored, 'REQ-ALG-124: la seconda riscrittura non cambia il file');
 });
 
 // --- approve (REQ-APP) ---

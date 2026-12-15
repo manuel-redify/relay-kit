@@ -51,7 +51,7 @@ In `PLAN.md` non cambiare `feature`, `prd` e `status`. Nei task scrivi solo i ca
 7. Se il progetto non ha uno strumento di test e il PRD non lo indica, chiedi quale usare. Proponi Vitest per un progetto TypeScript.
 8. Proponi il piano in chat con tre tabelle. La prima elenca i criteri: id, testo, `auto` o `manual`. La seconda elenca i task: id, titolo, esecutore, rischio, dipende da, file, criteri coperti. La terza elenca le ondate di esecuzione. Chiedi conferma o modifiche. L'utente può rispondere "ok" o con un testo libero. Non scrivere file prima della conferma.
 9. Dopo la conferma, scrivi `PLAN.md` e un file per ogni task in `tasks/`.
-10. Esegui `relay validate {{FEATURE_SLUG}}`. Se ci sono errori, correggi i file e rilancia. Ripeti fino a zero errori. Dopo 5 tentativi falliti, spiega l'errore all'utente.
+10. Esegui `relay status`: rigenera la sezione `## Task` di `PLAN.md`. Poi esegui `relay validate {{FEATURE_SLUG}}`. Se ci sono errori, correggi i file e rilancia. Un errore su `## Task` si risolve solo con `relay status`, non scrivendo la sezione. Ripeti fino a zero errori. Dopo 5 tentativi falliti, spiega l'errore all'utente.
 11. Esegui i controlli dell'ultima sezione.
 12. Scrivi il messaggio finale (formato in fondo).
 
@@ -61,7 +61,7 @@ In `PLAN.md` non cambiare `feature`, `prd` e `status`. Nei task scrivi solo i ca
 2. Gli id dei criteri sono `AC-1`, `AC-2` e così via, senza salti.
 3. Ogni criterio è una frase che si può verificare. Usa `verify: auto` se un test automatico lo può controllare. Usa `verify: manual` solo per aspetto grafico, testi e usabilità.
 4. Ogni flusso principale dell'utente ha almeno un criterio `auto` che lo percorre dall'inizio alla fine. Se il progetto non ha uno strumento per i test end-to-end, rendi quel criterio `manual` e dillo all'utente.
-5. Il corpo di `PLAN.md` ha la sezione `## Obiettivo` con 2 a 4 frasi. Puoi aggiungere `## Decisioni` con una riga per ogni scelta presa con l'utente, e `## Fuori scope`.
+5. Il corpo di `PLAN.md` ha la sezione `## Obiettivo` con 2 a 4 frasi. Puoi aggiungere `## Decisioni` con una riga per ogni scelta presa con l'utente, e `## Fuori scope`. Non scrivere né modificare la sezione `## Task`: la tabella dei task la genera relay dai frontmatter di `tasks/`.
 
 ## Regole per i task
 
@@ -130,6 +130,15 @@ Permettere di aggiungere e togliere prodotti e di vedere il totale. Il carrello 
 
 ## Decisioni
 - Il totale usa euro con 2 decimali.
+
+## Task
+
+<!-- relay:tasks:begin -->
+| Id | Titolo | Esecutore | Rischio | Dipende da | File | Criteri |
+| --- | --- | --- | --- | --- | --- | --- |
+| 001 | Funzione che calcola il totale del carrello | local | normal |  | src/lib/cart-total.ts, src/lib/cart-total.test.ts | AC-1, AC-2 |
+| 002 | Aggiungere la tabella delle righe del carrello al database | cloud | high |  | prisma/schema.prisma, prisma/migrations | AC-1 |
+<!-- relay:tasks:end -->
 ```
 
 Un task locale, `tasks/001-cart-total.md`.
@@ -214,7 +223,8 @@ Controlla ogni punto. Correggi ciò che non va e rilancia `validate`.
 5. Ogni task (locale e cloud) ha le sezioni `Obiettivo`, `Contesto`, `Accettazione` e `Fuori scope`, e non contiene `Scoperte`.
 6. Ogni caso di test indica l'id di un criterio.
 7. Nessun task contiene codice di implementazione.
-8. `relay validate {{FEATURE_SLUG}}` dà zero errori.
+8. Non hai scritto né modificato la sezione `## Task` di `PLAN.md`.
+9. `relay validate {{FEATURE_SLUG}}` dà zero errori.
 
 ## Messaggio finale
 

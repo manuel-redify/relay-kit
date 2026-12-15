@@ -9,6 +9,7 @@ import { schema } from '../core/schema.mjs';
 import { validate } from '../core/validator.mjs';
 import { writeAtomic } from '../core/atomic.mjs';
 import { parseFrontmatter } from '../core/frontmatter.mjs';
+import { renderPlanTables, taskSection } from '../core/planTable.mjs';
 import { readMasters } from '../core/masterplan.mjs';
 import { scan, isSource } from '../map/scan.mjs';
 import { mapCommand } from './map.mjs';
@@ -210,7 +211,7 @@ async function planFeature(root, config, slug, opts) {
     const title = entry?.title || slug;
     const lines = ['---', `feature: ${slug}`];
     if (prd) lines.push(`prd: ${prd}`);
-    lines.push(`title: ${JSON.stringify(title)}`, 'status: draft', 'acceptance: []', '---', '', '## Obiettivo', '', 'Da definire dal planner.', '');
+    lines.push(`title: ${JSON.stringify(title)}`, 'status: draft', 'acceptance: []', '---', '', '## Obiettivo', '', 'Da definire dal planner.', '', taskSection([]), '');
     await writeAtomic(planFile, lines.join('\n'));
   }
 
@@ -234,7 +235,11 @@ async function planFeature(root, config, slug, opts) {
   const result = { command: 'plan', feature: slug, prd: prd ?? null, map, ...delivery, promptFile: normalize(root, delivery.promptFile), warnings };
   result.validate = `relay validate ${slug}`;
   result.approve = M.planApprove(slug);
-  if (delivery.session) result.validation = await validate(root, config, slug);
+  if (delivery.session) {
+    // REQ-PLN-023: la sezione ## Task è scritta da relay prima di validare.
+    await renderPlanTables(root, slug);
+    result.validation = await validate(root, config, slug);
+  }
   return result;
 }
 

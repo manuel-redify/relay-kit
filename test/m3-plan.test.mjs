@@ -173,6 +173,44 @@ test('S-24 REQ-PLN-003/REQ-PLN-021: plan con planner finto crea la cartella e va
   assert.equal(result.result.approve, 'relay approve cart');
 });
 
+test('REQ-PLN-023: il piano iniziale ha la sezione ## Task e la sessione la riscrive', async () => {
+  const root = await project();
+  const config = fakeConfig(root);
+
+  // Il scaffold creato da relay contiene già la sezione, senza task.
+  await jsonRun(root, config, 'plan', 'solo-brief', [], { brief: 'descrizione' });
+  const scaffold = await readFile(path.join(root, '.relay', 'features', 'solo-brief', 'PLAN.md'), 'utf8');
+  assert.match(scaffold, /## Task/, 'REQ-PLN-023: sezione presente nel piano iniziale');
+  assert.match(scaffold, /<!-- relay:tasks:begin -->/, 'REQ-PLN-023: marker presenti');
+  assert.match(scaffold, /_Nessun task\._/, 'REQ-PLN-023: nessun task ancora');
+
+  // Dopo la sessione la tabella è riscritta con i task della feature.
+  await writeFile(path.join(root, '.relay', 'masterplans', 'shop.yaml'), [
+    'prd: shop', 'title: Shop', 'sources:', '  - prd.md', 'hash: x', 'status: approved', 'features:',
+    '  - slug: cart', '    title: Carrello', '',
+  ].join('\n'), 'utf8');
+  const dir = path.join(root, '.relay', 'features', 'cart');
+  await mkdir(path.join(dir, 'tasks'), { recursive: true });
+  await writeFile(path.join(dir, 'PLAN.md'), [
+    '---', 'feature: cart', 'title: "Piano"', 'status: draft', 'acceptance:',
+    '  - id: AC-1', '    text: Criterio', '    verify: auto', '---', '',
+    '## Obiettivo', '', 'Fine.', '',
+  ].join('\n'), 'utf8');
+  await writeFile(path.join(dir, 'tasks', '001-total.md'), [
+    '---', 'id: "001"', 'feature: cart', 'title: "Totale"', 'status: todo', 'executor: local',
+    'risk: normal', 'depends_on: []', 'covers: [AC-1]', 'files: [src/total.js]', 'test_cmd: node --version', '---', '',
+    '## Obiettivo', '', 'Calcolare il totale.', '',
+    '## Contesto', '', 'Contesto.', '',
+    '## Accettazione', '', '- AC-1 totale: dato 1, atteso 1.', '',
+    '## Fuori scope', '', 'Resto.', '',
+  ].join('\n'), 'utf8');
+
+  const result = await jsonRun(root, config, 'plan', 'cart', [], { mode: 'interactive', replan: true });
+  const plan = await readFile(path.join(dir, 'PLAN.md'), 'utf8');
+  assert.match(plan, /\| 001 \| Totale \| local \| normal \|  \| src\/total\.js \| AC-1 \|/, 'REQ-PLN-023: riga del task dopo la sessione');
+  assert.equal(result.result.validation.filter((issue) => issue.level === 'error').length, 0, 'REQ-PLN-023: validazione pulita');
+});
+
 test('S-24 REQ-PLN-003: la validazione dopo la sessione segnala un piano non valido', async () => {
   const root = await project();
   const config = fakeConfig(root);
