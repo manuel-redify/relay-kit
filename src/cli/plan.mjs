@@ -13,6 +13,7 @@ import { renderPlanTables, taskSection } from '../core/planTable.mjs';
 import { readMasters } from '../core/masterplan.mjs';
 import { scan, isSource } from '../map/scan.mjs';
 import { mapCommand } from './map.mjs';
+import { assertModelReference } from '../integrations/opencode.mjs';
 import { logExternal, logExternalStart } from './verbose.mjs';
 import * as M from './messages.mjs';
 
@@ -64,8 +65,11 @@ async function runMap(root, config) {
 
 // REQ-PLN-021: cloud.plannerCommand con i segnaposto {model}, {promptFile} e {cwd}.
 function launchPlanner(root, config, promptFile) {
+  const template = String(config.cloud.plannerCommand);
+  // REQ-ALG-084: il modello entra nel comando solo con il segnaposto {model}.
   const model = config.cloud?.models?.planner ?? '';
-  const command = String(config.cloud.plannerCommand)
+  if (template.includes('{model}')) assertModelReference(model);
+  const command = template
     .replaceAll('{model}', String(model))
     .replaceAll('{promptFile}', promptFile)
     .replaceAll('{cwd}', root);

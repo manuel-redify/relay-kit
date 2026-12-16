@@ -12,7 +12,7 @@ import { writeAtomic } from '../core/atomic.mjs';
 import { composePrompt, externalMessage } from '../core/prompt.mjs';
 import { executable, orderTasks } from '../core/calculations.mjs';
 import * as git from '../integrations/git.mjs';
-import { verifyOpenCode, runOpenCode, quotaHit, modelPool } from '../integrations/opencode.mjs';
+import { verifyOpenCode, runOpenCode, quotaHit, modelPool, assertModelReference } from '../integrations/opencode.mjs';
 import { taskGates, appendGateLog } from '../integrations/gates.mjs';
 import { takeLease, recoverLeases } from '../runner/lease.mjs';
 import { ensureFeatureState, mergeSequence, installInterrupt, notifyRun } from '../runner/run.mjs';
@@ -567,6 +567,8 @@ export async function reviewCommand(root, config, opts = {}) {
   await git.verifyRepository(root, config);
   // REQ-REV-002
   await verifyOpenCode(config);
+  // REQ-ALG-084: --model finisce in runOpenCode, qui si verifica prima del lease.
+  assertModelReference(opts.model ?? null);
 
   const summary = {
     cloud: 0, reviewed: 0, approved: 0, merged: 0, attempts: 0, batches: 0,

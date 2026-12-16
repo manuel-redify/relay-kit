@@ -165,6 +165,7 @@ export const gitDetachedHead='Testa staccata: passa al ramo principale prima di 
 export const commandFailed=(manager,message)=>`${manager} non riuscito: ${message}`;
 export const opencodeMissing=(command,code)=>`OpenCode non trovato: installa opencode o imposta cloud.opencodeCommand. "${command} --version" ha terminato con il codice ${code ?? 'nullo'}.`;
 export const opencodeStartFailed=(message)=>`OpenCode non avviato: ${message}`;
+export const badModelReference=(model)=>`Riferimento modello non valido: "${model}". Usa il formato <provider>/<model> (esempio: opencode/mimo-v2.6-flash-free): l'elenco è in "opencode models".`;
 export const serverStartFailed=(message,command)=>`Avvio del server non riuscito: ${message}. Comando: ${command}`;
 export const serverStoppedEarly=(code,command)=>`Il server si è fermato subito dopo l'avvio (codice ${code}). Comando: ${command}`;
 export const serverNotReady=(seconds,command)=>`Il server non è pronto entro ${seconds}s. Comando: ${command}`;

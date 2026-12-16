@@ -621,6 +621,8 @@ Un task è eseguibile dal passaggio cloud in uno di questi casi.
 
 **REQ-ALG-083.** Per l'esecutore locale il prompt deve stare nel file passato con `--append-system-prompt`. Per OpenCode il messaggio deve dire di leggere il file `.relay-task/prompt.md` e di eseguire le istruzioni.
 
+**REQ-ALG-084.** Prima di passare un modello a OpenCode con `-m`, relay deve verificarne il riferimento: una sola barra che separa provider e modello, senza spazi, per esempio `opencode/mimo-v2.6-flash-free`. Un valore non valido (il nome display del modello, un id senza provider) è un errore di ambiente con codice 5 e un messaggio che indica il formato atteso. La verifica copre `cloud.models.developer`, `cloud.models.reviewer`, `cloud.providerPool`, `--model` e `cloud.models.planner` quando `cloud.plannerCommand` contiene il segnaposto `{model}`. Un modello nullo non viene passato a `-m` e non viene verificato.
+
 ### 9.12 Esecuzione dei gate
 
 **REQ-ALG-090.** I gate del task sono, in questo ordine: `typecheck`, `lint`, `test_cmd` del task. relay deve saltare un gate con comando nullo.

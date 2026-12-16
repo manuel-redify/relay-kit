@@ -214,20 +214,46 @@ test('REQ-PLN-022: planner finto, prompt completo e validazione al ritorno senza
     '',
   ].join('\n'));
   await write(root, '.relay/config.json', `${JSON.stringify({
-    cloud: { plannerCommand: `node "${path.join(fakeDir, 'fake-planner.mjs')}" {model} {promptFile} {cwd} "${outFile}"`, models: { planner: 'planner-test-model' } },
+    cloud: { plannerCommand: `node "${path.join(fakeDir, 'fake-planner.mjs')}" {model} {promptFile} {cwd} "${outFile}"`, models: { planner: 'fake/planner-test-model' } },
   }, null, 2)}\n`);
   const result = await runMain(['plan', 'cart', '--brief', 'Brief', '--mode', 'interactive', '--root', root]);
   assert.equal(result.error, null, 'REQ-PLN-022: sessione del planner completata');
   const output = [...result.out, ...result.err].join('\n');
   assert.ok(!output.includes('SEGRETO-CONVERSAZIONE-PLANNER'), 'REQ-PLN-022: la conversazione del planner non viene letta');
   const launched = JSON.parse(await fs.readFile(outFile, 'utf8'), 'REQ-PLN-022: planner finto avviato');
-  assert.equal(launched.model, 'planner-test-model', 'REQ-PLN-022: {model} sostituito');
+  assert.equal(launched.model, 'fake/planner-test-model', 'REQ-PLN-022: {model} sostituito');
   assert.equal(launched.cwd, root, 'REQ-PLN-022: {cwd} sostituito');
   assert.ok(existsSyncLocal(launched.promptFile), 'REQ-PLN-022: {promptFile} sostituito e file presente');
   const prompt = await fs.readFile(path.join(root, '.relay', 'prompts', 'plan-cart.md'), 'utf8');
   assert.equal(prompt.includes('{{'), false, 'REQ-PLN-022: prompt con tutti i segnaposti sostituiti');
   assert.ok(existsSyncLocal(path.join(root, '.relay', 'features', 'cart', 'PLAN.md')), 'REQ-PLN-022: cartella della feature creata');
   assert.match(output, /Totale: \d+ errori, \d+ avvisi/, 'REQ-PLN-022: validazione eseguita al ritorno');
+});
+
+test('REQ-ALG-084: con {model} nel comando il modello del planner deve essere valido', async () => {
+  const fakeDir = await tempDir('planner-ref');
+  const root = await tempDir('pln-ref');
+  const outFile = path.join(fakeDir, 'planner-ref.json');
+  await write(fakeDir, 'fake-planner.mjs', [
+    "import fs from 'node:fs';",
+    'const [model, promptFile, cwd, target] = process.argv.slice(2);',
+    'fs.writeFileSync(target, JSON.stringify({ model, promptFile, cwd }));',
+    '',
+  ].join('\n'));
+  const plannerCommand = `node "${path.join(fakeDir, 'fake-planner.mjs')}" {model} {promptFile} {cwd} "${outFile}"`;
+  await write(root, '.relay/config.json', `${JSON.stringify({
+    cloud: { plannerCommand, models: { planner: 'MiMo-V2.6-Flash Free' } },
+  }, null, 2)}\n`);
+  const bad = await runMain(['plan', 'cart', '--brief', 'Brief', '--mode', 'interactive', '--root', root]);
+  assert.equal(bad.error?.code, 'ENVIRONMENT', 'REQ-ALG-084: errore di ambiente');
+  assert.match(bad.error?.message ?? '', /Riferimento modello non valido/, 'REQ-ALG-084: messaggio con il formato atteso');
+  assert.equal(existsSyncLocal(outFile), false, 'REQ-ALG-084: il planner non viene avviato');
+  await write(root, '.relay/config.json', `${JSON.stringify({
+    cloud: { plannerCommand, models: { planner: 'fake/planner-model' } },
+  }, null, 2)}\n`);
+  const ok = await runMain(['plan', 'cart', '--brief', 'Brief', '--mode', 'interactive', '--replan', '--root', root]);
+  assert.equal(ok.error, null, 'REQ-ALG-084: riferimento valido accettato');
+  assert.equal(JSON.parse(await fs.readFile(outFile, 'utf8')).model, 'fake/planner-model');
 });
 
 // --- Statistiche (REQ-STS) ---

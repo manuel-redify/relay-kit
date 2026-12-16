@@ -125,3 +125,9 @@
 - `validate` segnala come errore la sezione assente o le righe che non corrispondono ai task, con l'istruzione di eseguire `relay status`: il validatore resta in sola lettura e nessun comando ripara i propri errori.
 - La sezione `## Task` viene sempre riscritta in fondo al corpo: `close` e `finalReview` leggono `## Obiettivo` con una regex che si ferma alla prossima intestazione, e l'ordine delle sezioni scritte dal planner non deve dipendere da relay.
 - I fixture dei test che costruiscono una feature chiamano `renderPlanTables` dopo aver scritto i task: la tabella è un prodotto del codice reale, non una copia scritta a mano da mantenere.
+
+# Decisioni successive a M8 — riferimento modello
+
+- REQ-ALG-084: la verifica è in `assertModelReference` (`src/integrations/opencode.mjs`) e viene chiamata al punto d'uso, dentro `runOpenCode` e in `launchPlanner` solo quando il template contiene `{model}`. Così `--dry-run` e i comandi che non lanciano OpenCode non vedono errori, e `relay review` termina con codice 5 al primo uso del modello invece di farlo respingere da OpenCode e proseguire con i gate.
+- `cloud.plannerCommand` resta un template dell'utente: relay non inserisce `-m {model}` nel comando, perché un wrapper personalizzato potrebbe non accettare il flag. Il segnaposto `{model}` esiste già (REQ-PLN-021); se il comando non lo usa, `cloud.models.planner` non ha effetto.
+- I riferimenti validi hanno una sola barra (`provider/model`, per esempio `opencode/mimo-v2.6-flash-free`): OpenCode rifiuta sia il nome display sia l'id senza provider, come verificato con `opencode run -m`. I fixture dei test usano `fake/<modello>` di conseguenza.

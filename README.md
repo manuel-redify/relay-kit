@@ -216,3 +216,5 @@ Ogni test nomina nel proprio nome almeno un identificatore `REQ-...` del PRD: `n
 ## Configurazione
 
 `relay init` scrive `.relay/config.json` con tutti i valori predefiniti (appendice B.1 del PRD). I valori si uniscono in questo ordine: predefiniti, file utente `~/.relay/config.json`, file del progetto. I campi principali: `gates` (comandi e tempi di typecheck/lint/test/build), `local` (Pi e server llama), `cloud` (OpenCode e modelli), `backlogCap`, `notify` (`console`, `file`, `windows`).
+
+I riferimenti di `cloud.models` (`planner`, `developer`, `reviewer`) e di `cloud.providerPool` devono avere il formato `<provider>/<model>` che OpenCode si aspetta, per esempio `opencode/mimo-v2.6-flash-free`: l'elenco dei valori validi è in `opencode models`. Un valore non valido (il nome display del modello, un id senza provider) termina con il codice 5 e il messaggio `Riferimento modello non valido: ...` quando relay deve lanciare OpenCode, o quando `cloud.plannerCommand` usa il segnaposto `{model}`.

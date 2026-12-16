@@ -13,7 +13,7 @@ import { main } from '../src/cli/router.mjs';
 import { DEFAULTS } from '../src/core/config.mjs';
 import { replaceField, parseFrontmatter } from '../src/core/frontmatter.mjs';
 import { extractJson, parseVerdict } from '../src/review/verdict.mjs';
-import { quotaHit, modelPool } from '../src/integrations/opencode.mjs';
+import { quotaHit, modelPool, assertModelReference, assertConfigModels, verifyOpenCode, runOpenCode } from '../src/integrations/opencode.mjs';
 import { buildBatches } from '../src/review/batch.mjs';
 import { globToRegExp, fixExecutor, fileDiff, isTestFile } from '../src/review/fix.mjs';
 
@@ -70,7 +70,7 @@ if (!isReviewer) {
     console.log('429 Too Many Requests: quota exceeded for this model');
     process.exit(1);
   }
-  if (scenario === 'quota-then-ok' && record.model === 'model-a') {
+  if (scenario === 'quota-then-ok' && record.model === 'fake/model-a') {
     fs.writeFileSync(path.join(cwd, 'partial.txt'), 'lavoro parziale\\n');
     console.log('429 Too Many Requests: quota exceeded for this model');
     process.exit(1);
@@ -333,6 +333,56 @@ test('REQ-ALG-100/101: errore di quota e pool di modelli', () => {
   assert.deepEqual(modelPool(config, null), [null, 'altro', 'dev-model']);
 });
 
+test('REQ-ALG-084: riferimento modello validato prima di avviare OpenCode', async () => {
+  const invalid = (value) => (error) => error.code === 'ENVIRONMENT'
+    && error.message.includes(`Riferimento modello non valido: "${value}"`)
+    && error.message.includes('<provider>/<model>');
+  assert.doesNotThrow(() => assertModelReference('opencode/mimo-v2.6-flash-free'), 'provider/model');
+  assert.doesNotThrow(() => assertModelReference('anthropic/claude#thinking'), 'variante con #');
+  assert.doesNotThrow(() => assertModelReference(null), 'modello nullo non passato a -m');
+  assert.doesNotThrow(() => assertModelReference(undefined));
+  assert.doesNotThrow(() => assertModelReference(''), 'modello vuoto');
+  assert.throws(() => assertModelReference('MiMo-V2.6-Flash Free'), invalid('MiMo-V2.6-Flash Free'), 'nome display con spazi');
+  assert.throws(() => assertModelReference('mimo-v2.6-flash-free'), invalid('mimo-v2.6-flash-free'), 'senza provider');
+  assert.throws(() => assertModelReference('a/b/c'), invalid('a/b/c'), 'due barre');
+  await assert.rejects(
+    runOpenCode({ config: { cloud: {} }, cwd: '.', model: 'MiMo-V2.6-Flash Free', message: 'messaggio', timeoutMs: 1000 }),
+    invalid('MiMo-V2.6-Flash Free'),
+    'runOpenCode non lancia il processo',
+  );
+  const config = JSON.parse(JSON.stringify(DEFAULTS));
+  config.cloud.models.developer = 'MiMo-V2.6-Flash Free';
+  await assert.rejects(verifyOpenCode(config), invalid('MiMo-V2.6-Flash Free'), 'preflight prima del lease');
+  config.cloud.models.developer = null;
+  config.cloud.models.reviewer = 'senza-provider';
+  await assert.rejects(verifyOpenCode(config), invalid('senza-provider'), 'reviewer');
+  config.cloud.models.reviewer = null;
+  config.cloud.providerPool = ['a/b/c'];
+  await assert.rejects(verifyOpenCode(config), invalid('a/b/c'), 'providerPool');
+  assert.doesNotThrow(() => assertConfigModels(JSON.parse(JSON.stringify(DEFAULTS))), 'modelli nulli');
+});
+
+test('REQ-ALG-084: review rifiuta un modello non valido prima di prendere il lease', async () => {
+  const { root } = await project('modelref');
+  await fakeOpencode(root);
+  ocEnv(root, 'approve');
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Aggiungi totale', executor: 'cloud', files: ['ok.txt'] }]);
+    const invalid = (value) => (error) => error.code === 'ENVIRONMENT' && error.message.includes(`Riferimento modello non valido: "${value}"`);
+    const before = await readTask(root, 'cart', '001.md');
+    const configured = fakeConfig(root);
+    configured.cloud.models.reviewer = 'MiMo-V2.6-Flash Free';
+    await assert.rejects(jsonReview(root, configured), invalid('MiMo-V2.6-Flash Free'), 'modelli della configurazione');
+    await assert.rejects(jsonReview(root, fakeConfig(root), { model: 'senza-provider' }), invalid('senza-provider'), 'opzione --model');
+    const after = await readTask(root, 'cart', '001.md');
+    assert.equal(after.status, before.status, 'stato invariato');
+    assert.equal(after.lease ?? null, null, 'nessun lease preso');
+    assert.equal(after.branch ?? null, null, 'nessun worktree creato');
+  } finally {
+    clearOc();
+  }
+});
+
 test('REQ-REV-021: batch per numero di task e per token', () => {
   const config = JSON.parse(JSON.stringify(DEFAULTS));
   const tasks = [
@@ -395,7 +445,7 @@ test('S-12 REQ-REV-020 REQ-REV-026 REQ-REV-011 REQ-REV-023 REQ-REV-024 REQ-REV-0
   try {
     await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Aggiungi totale', executor: 'cloud', files: ['ok.txt'], scoperte: true }]);
     const config = fakeConfig(root);
-    config.cloud.models.developer = 'dev-model';
+    config.cloud.models.developer = 'fake/dev-model';
     const { result, exitCode } = await jsonReview(root, config);
     assert.equal(result.cloud, 1);
     assert.equal(result.approved, 1);
@@ -417,9 +467,9 @@ test('S-12 REQ-REV-020 REQ-REV-026 REQ-REV-011 REQ-REV-023 REQ-REV-024 REQ-REV-0
     assert.ok(state.keys.feature_ready_to_close, 'REQ-REV-029');
     const entries = await ocLog(root);
     const developer = entries.find((entry) => entry.mode === 'developer');
-    assert.equal(developer.model, 'dev-model', 'REQ-REV-011.3');
+    assert.equal(developer.model, 'fake/dev-model', 'REQ-REV-011.3');
     const reviewer = entries.find((entry) => entry.mode === 'reviewer');
-    assert.equal(reviewer.model, 'dev-model', 'REQ-REV-024: fallback sul developer');
+    assert.equal(reviewer.model, 'fake/dev-model', 'REQ-REV-024: fallback sul developer');
     const prompt = await fs.readFile(path.join(wtRoot, 'cart', '_feature', '.relay-task', 'review.md'), 'utf8');
     assert.match(prompt, /## Riferimento: cart\/001/);
     assert.match(prompt, /### Diff/);
@@ -845,15 +895,15 @@ test('REQ-REV-013: quota sul primo modello, il pool passa al successivo', async 
   try {
     await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Con pool', executor: 'cloud', files: ['ok.txt'] }]);
     const config = fakeConfig(root);
-    config.cloud.models.developer = 'model-a';
-    config.cloud.providerPool = ['model-b'];
+    config.cloud.models.developer = 'fake/model-a';
+    config.cloud.providerPool = ['fake/model-b'];
     const { result, exitCode } = await jsonReview(root, config);
     assert.equal(result.cloud, 1);
     assert.equal(result.approved, 1, 'secondo modello del pool');
     assert.equal(result.quota, false, 'REQ-REV-013: nessuna interruzione per quota');
     assert.equal(exitCode ?? 0, 0, 'REQ-REV-013: nessun codice di quota');
     const developer = (await ocLog(root)).filter((entry) => entry.mode === 'developer');
-    assert.deepEqual(developer.map((entry) => entry.model), ['model-a', 'model-b'], 'REQ-REV-013: pool applicato');
+    assert.deepEqual(developer.map((entry) => entry.model), ['fake/model-a', 'fake/model-b'], 'REQ-REV-013: pool applicato');
     const list = await events(root);
     assert.ok(!list.some((event) => event.event === 'quota_interruption'), 'REQ-REV-013: nessuna pausa quota');
     assert.equal((await readTask(root, 'cart', '001.md')).status, 'approved');
