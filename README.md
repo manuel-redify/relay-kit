@@ -26,6 +26,26 @@ L'installazione aggiunge `"relay"` a `package.json` e `package-lock.json` del pr
 
 Il comando `relay` non viene messo sul `PATH`: usalo con `npx relay <comando>` (come sopra) oppure aggiungi uno script in `package.json`, per esempio `"relay": "relay"`, e invocalo con `npm run relay -- <comando>`.
 
+### Aggiornamento in un progetto
+
+Quando esce una versione più recente di relay, dal repository del progetto rilancia l'installazione con lo stesso URL: npm risolve di nuovo l'HEAD del repository e aggiorna `package.json` e `package-lock.json`.
+
+```bash
+npm install -D https://github.com/manuel-redify/relay-kit   # es. github:manuel-redify/relay-kit
+npx relay init                    # allinea config e template alla nuova versione
+```
+
+`npm update relay` **non** funziona per le dipendenze da URL git (lascia il commit già installato): usa sempre il `npm install -D <url>` sopra. Per fermarti a un commit o a un tag preciso, aggiungi `#<ref>` in coda all'URL.
+
+Il secondo passo è consigliato e sicuro: `relay init` non ricrea nulla da zero: fa un merge profondo tra i predefiniti della nuova versione e `.relay/config.json` esistente, quindi:
+
+- i valori che hai già impostato in `config.json` **non cambiano**;
+- le chiavi introdotte dalla nuova versione vengono aggiunte con il loro valore predefinito;
+- i file già presenti in `.relay/templates/` non vengono sovrascritti, nemmeno se li hai modificati;
+- `.gitignore` riceve la riga `.relay/` solo se manca, `AGENTS.md` non viene creato né toccato.
+
+Se una versione nuova contiene un file aggiornato in `templates/`, la copia in `.relay/templates/` resta quella vecchia: per allinearti, elimina quel file (o quella cartella) e rilancia `npx relay init`, che lo ricopierà dal pacchetto.
+
 ### Sviluppo di relay stesso
 
 Dal repository di relay:
