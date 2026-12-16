@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { logExternal, logExternalError } from '../cli/verbose.mjs';
+import { interactiveEnabled } from '../cli/interactive.mjs';
 
 // 4.3-1: su Windows i comandi passano per la shell con gli argomenti protetti da virgolette.
 export function quote(arg) {
@@ -55,12 +56,18 @@ export async function killTree(child) {
 }
 
 // Avvia la linea di comando, unisce stdout e stderr e applica il limite di tempo.
+// REQ-RUN-047/REQ-REV-032: in modalità interactive i chunk vengono anche mostrati
+// sul terminale (stdout con il trasformatore `onData` se presente, stderr grezzo),
+// senza cambiare l'accumulo: la cattura resta identica.
 export function runLine(command, args, options = {}) {
-  const { timeoutMs, env, cwd, shell, onSpawn } = options;
+  const { timeoutMs, env, cwd, shell, onSpawn, onData } = options;
   return new Promise((resolve) => {
     const started = Date.now();
     const line = [command, ...(args || [])].join(' ');
     const child = spawnLine(command, args, { cwd, env, shell, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const interactive = interactiveEnabled();
+    const showOut = interactive ? (onData ?? ((text) => { process.stdout.write(text); })) : null;
+    const showError = interactive ? (text) => { process.stdout.write(text); } : null;
     let stdout = '';
     let stderr = '';
     let timedOut = false;
@@ -79,8 +86,8 @@ export function runLine(command, args, options = {}) {
       resolve({ code, error, timedOut, stdout, stderr, output: `${stdout}${stderr}`, seconds, child });
     };
     if (onSpawn) onSpawn(child);
-    child.stdout?.on('data', (chunk) => { stdout += chunk; });
-    child.stderr?.on('data', (chunk) => { stderr += chunk; });
+    child.stdout?.on('data', (chunk) => { const text = String(chunk); stdout += text; if (showOut) showOut(text); });
+    child.stderr?.on('data', (chunk) => { const text = String(chunk); stderr += text; if (showError) showError(text); });
     child.on('error', (error) => finish(null, error));
     child.on('close', (code) => finish(code ?? null));
     if (child.stdin) child.stdin.end();

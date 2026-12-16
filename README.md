@@ -55,12 +55,12 @@ Sintassi generale: `relay <comando> [argomenti] [opzioni]`.
 | `relay approve <slug>` | Approva un masterplan (`relay approve <prd>`) o il piano di una feature |
 | `relay next` | Stampa il prossimo task eseguibile; `--explain` motiva ogni task |
 | `relay schema <tipo>` | Descrizione dello schema (`config`, `masterplan`, `plan`, `task`) |
-| `relay resume <feature>/<id>` | Ripristina un task che richiede intervento umano (`--force` per qualsiasi task) |
+| `relay resume <feature>/<id>` | Ripristina un task che richiede intervento umano (`--force` per qualsiasi task); stampa motivo del blocco, campi ripristinati e prossimo passo |
 | `relay map` | Costruisce la mappa del codice; `map show <parola>` e `map impact <file>` la interrogano |
 | `relay plan-prd <file>...` | Trasforma i PRD in masterplan (`masterplans/<prd>.yaml`) e scrive il prompt del planner |
 | `relay plan <slug>` | Pianifica una feature (o ripianifica con `--replan`) |
 | `relay run` | Ciclo locale: sceglie i task eseguibili, li esegue con Pi, fa merge e gate |
-| `relay review` | Passaggio cloud: lavoro con OpenCode e review dei diff (`--only cloud\|review`) |
+| `relay review` | Passaggio cloud: lavoro con OpenCode e review dei diff (`--only cloud\|review`); alla fine elenca i task con "Intervento richiesto" (motivo e file da consultare) |
 | `relay close <slug>` | Chiusura della feature: gate finali, review finale, report DOD, `--approve`, `--finish` |
 | `relay close-prd <slug>` | Chiude un PRD quando tutte le sue feature sono chiuse |
 | `relay stats` | Metriche degli eventi in `.relay/stats/runs.jsonl`, baseline e allarmi |
@@ -71,7 +71,9 @@ Con `--verbose` relay scrive ogni comando esterno che lancia, con durata e codic
 
 ### Modalità interactive (`--mode interactive`)
 
-Di default `plan-prd` e `plan` generano il prompt del planner e lo salvano in `.relay/prompts/<comando>-<slug>.md`, poi ti dicono come usarlo a mano (modalità `print`, predefinita). Con `--mode interactive` relay scrive lo stesso prompt e poi **avvia subito il planner**, così la sessione parte da solo:
+Con `--mode interactive` relay mostra in tempo reale ciò che sta succedendo. I comandi ammessi sono `plan-prd`, `plan`, `run` e `review`.
+
+**Piano (`plan-prd`, `plan`):** di default generano il prompt del planner e lo salvano in `.relay/prompts/<comando>-<slug>.md`, poi ti dicono come usarlo a mano (modalità `print`, predefinita). Con `--mode interactive` relay scrive lo stesso prompt e poi **avvia subito il planner**, così la sessione parte da solo:
 
 ```bash
 relay plan-prd prd.md --mode interactive
@@ -79,12 +81,27 @@ relay plan <slug> --mode interactive
 relay plan <slug> --brief "descrizione" --mode interactive
 ```
 
-- **Comandi validi:** solo `plan-prd` e `plan`. Per gli altri comandi l'opzione non esiste; un valore diverso da `print` o `interactive` termina con codice 2 (`Modalità non valida: ...`).
 - **Prerequisito:** `cloud.plannerCommand` in `.relay/config.json` (default `null`). Senza, relay avvisa (`cloud.plannerCommand non è configurato: uso la modalità print.`) e continua in modalità `print`.
 - **Segnaposto:** il comando può usare `{model}` (sostituito da `cloud.models.planner`), `{promptFile}` (file del prompt scritto) e `{cwd}` (cartella del progetto). Esempio: `opencode run --model {model} {promptFile}`.
 - **Alla fine:** il processo del planner è ereditato in `stdio` e il suo codice di uscita viene riferito (`La sessione del planner è terminata con il codice N.`). Poi relay valida subito il risultato: se ci sono errori esce con codice 1, altrimenti stampa il comando di `relay approve` da eseguire.
 
 In `--json` il risultato include `mode` e `session: true` quando la sessione è partita, più `exitCode` del planner.
+
+**Esecuzione (`run`, `review`):** l'output dei programmi esterni (Pi, OpenCode, i gate) viene mostrato sul terminale man mano che arriva, mentre la cattura interna resta invariata: verdetto, quota, token e log vengono interpretati come in modalità `print`. Inoltre relay annuncia gli step:
+
+- `attemptHeader` — `[relay] <ref> — tentativo N (locale|cloud)` all'inizio di ogni tentativo;
+- `gateHeader` — `[relay] gate <nome>` prima di ogni gate;
+- `reviewHeader` — `[relay] review di <ref>` all'inizio di ogni lotto di review.
+
+```bash
+relay run --mode interactive
+relay review --mode interactive
+```
+
+- **Limiti:** solo per `run` e `review`; un valore diverso da `interactive` termina con codice 2 (`Valore non valido per --mode: ...`). Non si combina con `--json` (con `--json` il flag resta spento e l'output è solo JSON).
+- **Pi:** gli eventi JSONL vengono resi leggibili (testo dell'assistente, tool, token); il file grezzo resta in `logs/<id>/attempt-N.pi.jsonl`.
+
+In `--json` il risultato di `review` include anche `interventions`, l'elenco dei task con `needs_human` (motivo, `LOG.md` e file dei gate da consultare).
 
 ### Codici di uscita
 

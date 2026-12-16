@@ -443,3 +443,28 @@ test('REQ-RES-005: resume scrive una riga in LOG.md', async () => {
   const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
   assert.match(log, /\| cart\/001 \| resumed \| Task ripreso/, 'REQ-RES-005: riga di log con riferimento ed evento');
 });
+
+test('REQ-RES-006: resume stampa motivo del blocco, reset e prossimo passo', async () => {
+  const root = await tempDir('res6');
+  await featureFixture(root, 'cart', { tasks: [{ id: 1, overrides: { needs_human: 'true', executor: 'cloud' } }] });
+  await write(root, '.relay/features/cart/LOG.md',
+    `- 2026-12-15T10:00:00.000Z | cart/001 | escalated | 2 tentativi cloud falliti (gate test rosso): serve un intervento umano — log in logs/001/attempt-2\n`);
+  const cloud = await relayBin(['resume', 'cart/001', '--root', root]);
+  assert.equal(cloud.code, 0, 'REQ-RES-006: resume completato');
+  assert.match(cloud.stdout, /Motivo del blocco: 2 tentativi cloud falliti \(gate test rosso\)/, 'REQ-RES-006: motivo letto da LOG.md');
+  assert.match(cloud.stdout, /Campi ripristinati: needs_human=false, attempts=0, review_rounds=0, lease=nullo, stato=todo/, 'REQ-RES-006: campi ripristinati');
+  assert.match(cloud.stdout, /Prossimo passo: relay review/, 'REQ-RES-006: executor cloud → relay review');
+
+  const local = await tempDir('res6b');
+  await featureFixture(local, 'cart', { tasks: [{ id: 1, overrides: { needs_human: 'true' } }] });
+  const locale = await relayBin(['resume', 'cart/001', '--root', local]);
+  assert.equal(locale.code, 0);
+  assert.match(locale.stdout, /Prossimo passo: relay run/, 'REQ-RES-006: executor locale → relay run');
+  assert.doesNotMatch(locale.stdout, /Motivo del blocco/, 'REQ-RES-006: nessun LOG → nessun motivo');
+
+  const json = await relayBin(['resume', 'cart/001', '--force', '--json', '--root', local]);
+  const value = JSON.parse(json.stdout);
+  assert.equal(value.ref, 'cart/001');
+  assert.equal(value.next, 'relay run');
+  assert.deepEqual(value.reset, { needs_human: false, attempts: 0, review_rounds: 0, lease: null });
+});

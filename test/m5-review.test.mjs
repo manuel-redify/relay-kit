@@ -593,7 +593,7 @@ test('S-15 REQ-ALG-110 REQ-ALG-111 REQ-GIT-040: quota finita, stato paused e rip
   }
 });
 
-test('S-16 REQ-REV-012: task cloud che fallisce due volte va in needs_human', async () => {
+test('S-16 REQ-REV-012 REQ-ALG-059: task cloud che fallisce due volte va in needs_human', async () => {
   const { root, wtRoot } = await project('s16');
   ocEnv(root, 'fail');
   await fakeOpencode(root);
@@ -617,13 +617,14 @@ test('S-16 REQ-REV-012: task cloud che fallisce due volte va in needs_human', as
     assert.ok(state.keys.needs_human, 'notifica needs_human');
     const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
     assert.match(log, /escalated/);
+    assert.match(log, /2 tentativi cloud falliti \(gate test rosso\): serve un intervento umano — log in logs\/001\/attempt-2/, 'REQ-ALG-059: causa e file di log del tentativo');
     assert.ok(!existsSync(path.join(wtRoot, 'cart', '001')), 'worktree rimosso');
   } finally {
     clearOc();
   }
 });
 
-test('S-17 REQ-ALG-057: secondo giro di review con changes va in needs_human', async () => {
+test('S-17 REQ-ALG-057 REQ-ALG-058: secondo giro di review con changes va in needs_human', async () => {
   const { root } = await project('s17');
   ocEnv(root, 'changes');
   await fakeOpencode(root);
@@ -658,8 +659,40 @@ test('S-17 REQ-ALG-057: secondo giro di review con changes va in needs_human', a
     const verdicts = (await events(root)).filter((event) => event.event === 'review_verdict');
     assert.equal(verdicts.length, 2);
     assert.equal(verdicts[1].round, 2);
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /needs_human \| Problemi bloccanti al giro 2 \(servono fix manuali\): ok\.txt: Mancano i controlli sul caso vuoto; ok\.txt: Il messaggio di errore non e dettagliato/, 'REQ-ALG-058: elenco dei problemi bloccanti');
     const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
     assert.ok(state.keys.needs_human, 'REQ-ALG-057.3');
+  } finally {
+    clearOc();
+  }
+});
+
+test('REQ-REV-033: sezione Intervento richiesto con motivo e file da consultare', async () => {
+  const { root } = await project('interv');
+  ocEnv(root, 'fail');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Mai fatto', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const first = await jsonReview(root, config);
+    assert.equal(first.exitCode, 4, 'REQ-REV-030: task in needs_human');
+    const box = capture();
+    const previousExit = process.exitCode;
+    process.exitCode = undefined;
+    try {
+      await reviewCommand(root, config, {});
+      const out = box.out.join('\n');
+      assert.match(out, /Intervento richiesto:/, 'REQ-REV-033: intestazione');
+      assert.match(out, /- cart\/001 — 2 tentativi cloud falliti \(gate test rosso\)/, 'REQ-REV-033: motivo dal LOG.md');
+      assert.match(out, /logs\/001\/attempt-2\.gates\.log/, 'REQ-REV-033: file di log del tentativo');
+      assert.match(out, /Riepilogo:/, 'il riepilogo è stampato');
+      assert.ok(out.indexOf('Intervento richiesto') < out.indexOf('Riepilogo:'), 'REQ-REV-033: la sezione viene prima del riepilogo');
+    } finally {
+      box.restore();
+      process.exitCode = previousExit;
+    }
   } finally {
     clearOc();
   }

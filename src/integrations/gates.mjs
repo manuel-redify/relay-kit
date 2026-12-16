@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runLine } from './spawn.mjs';
 import { filteredEnv } from './env.mjs';
+import { interactiveEnabled } from '../cli/interactive.mjs';
+import * as M from '../cli/messages.mjs';
 
 // REQ-GAT-001/002/003: ogni gate gira con una shell, CI=1, output unito e kill dei figli al timeout.
 export async function runGate(name, command, { config, cwd, timeoutMs, onChild }) {
@@ -43,6 +45,8 @@ async function collect(gates, config, cwd, onChild) {
   let timedOut = false;
   for (const [name, command] of gates) {
     if (!command) continue;
+    // REQ-RUN-047: in modalità interactive ogni gate è annunciato.
+    if (interactiveEnabled()) console.log(M.gateHeader(name));
     const timeoutMs = (config.gates?.timeoutSeconds?.[name] ?? 300) * 1000;
     const gate = await runGate(name, command, { config, cwd, timeoutMs, onChild });
     logs.push(`## ${name}\n$ ${command}\n${gate.output}`);

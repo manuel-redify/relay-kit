@@ -582,6 +582,10 @@ Un task è eseguibile dal passaggio cloud in uno di questi casi.
 2. Non creare nuovi fix task.
 3. Inviare la notifica `needs_human`.
 
+**REQ-ALG-058.** Quando relay scrive `needs_human` in `LOG.md` per un verdetto `changes` al giro massimo, la riga deve contenere l'elenco dei problemi bloccanti, uno per voce nel formato `file: problema`.
+
+**REQ-ALG-059.** La riga `escalated` in `LOG.md` deve contenere la causa dell'ultimo tentativo (nome del gate rosso, `pi_error`, `timeout`, `merge_conflict`, `integration_gate`) e il percorso del log del tentativo `logs/<id>/attempt-<n>`.
+
 ### 9.9 Lease e recupero
 
 **REQ-ALG-060.** Quando un esecutore prende un task, relay deve scrivere `lease` con `owner` (`<nome computer>:<pid>`), `since` (data ISO) e `from` (stato precedente).
@@ -847,6 +851,8 @@ Verifica: in un repository di prova con `pnpm-lock.yaml` e script `test` e `lint
 
 **REQ-RES-005.** Il comando deve scrivere una riga in `LOG.md`.
 
+**REQ-RES-006.** Prima di resettare il comando deve leggere da `LOG.md` l'ultimo evento che ha causato il blocco (`escalated`, `needs_human`, `quota_interruption`, `changes`) e deve stampare: il motivo del blocco, i campi ripristinati (`needs_human`, `attempts`, `review_rounds`, `lease`, stato) e il prossimo comando da eseguire (`relay run` se l'esecutore è `local`, `relay review` se è `cloud`).
+
 ### 10.9 `relay map`
 
 **REQ-MAP-001.** `relay map [--budget N] [--provider id] [--source cartella]` deve costruire `.relay/codemap/` con `index.md`, `modules/*.md` e `graph.json`. La cartella `--source` indica dove leggere il codice. Il valore predefinito è la cartella principale.
@@ -1032,7 +1038,7 @@ Verifica: con un programma finto come `plannerCommand`, `relay plan` crea la car
 
 ### 10.11 `relay run`
 
-**REQ-RUN-001.** `relay run [--feature <slug>] [--max-tasks N] [--watch] [--dry-run]` deve eseguire il ciclo locale. Il ciclo locale non deve chiamare mai il cloud.
+**REQ-RUN-001.** `relay run [--feature <slug>] [--max-tasks N] [--watch] [--dry-run] [--mode interactive]` deve eseguire il ciclo locale. Il ciclo locale non deve chiamare mai il cloud.
 
 #### Avvio
 
@@ -1163,11 +1169,13 @@ I valori `contextWindow` e `maxTokens` vengono da `local.contextWindow` e `local
 
 **REQ-RUN-046.** Con `--dry-run` il comando deve stampare il task scelto, il worktree e i comandi che eseguirebbe, senza eseguirli.
 
+**REQ-RUN-047.** Con `--mode interactive` il comando deve mostrare in tempo reale sull'uscita standard l'output dell'agente locale reso in forma leggible (una riga per evento di Pi) e l'output dei gate, annotando l'inizio di ogni tentativo con riferimento, numero di tentativo ed esecutore. Senza `--mode` il comportamento resta quello attuale. La cattura dell'output non cambia: gli eventi grezzi restano in `logs/<id>/attempt-<n>.pi.jsonl`, il rilevamento di `server_down` e il conteggio dei token sono identici.
+
 Verifica (con un Pi finto che modifica i file in modo controllato e un server finto): un test per ogni scenario: percorso felice con 3 task e una dipendenza; successo al secondo tentativo; escalation dopo 3 fallimenti; conflitto di merge; gate di integrazione rosso; backlog pieno; server non disponibile; interruzione.
 
 ### 10.12 `relay review`
 
-**REQ-REV-001.** `relay review [--only cloud|review] [--feature <slug>] [--max-tasks N] [--model <modello>] [--dry-run]` deve eseguire il passaggio cloud in due fasi: lavoro cloud e review. Con `--only` il comando esegue una sola fase.
+**REQ-REV-001.** `relay review [--only cloud|review] [--feature <slug>] [--max-tasks N] [--model <modello>] [--dry-run] [--mode interactive]` deve eseguire il passaggio cloud in due fasi: lavoro cloud e review. Con `--only` il comando esegue una sola fase.
 
 **REQ-REV-002.** All'avvio il comando deve verificare `opencode --version`. Se il programma manca, deve terminare con il codice 5. Deve anche recuperare i lease scaduti e portare la priorità del processo a "sotto la norma".
 
@@ -1224,6 +1232,10 @@ Verifica (con un Pi finto che modifica i file in modo controllato e un server fi
 Se esistono più condizioni, il codice 4 prevale sul codice 3.
 
 **REQ-REV-031.** Con `--dry-run` il comando deve stampare i task cloud scelti e i batch di review, senza eseguirli.
+
+**REQ-REV-032.** Con `--mode interactive` il comando deve mostrare in tempo reale sull'uscita standard l'output di `opencode run` (lavoro cloud e review) e l'output dei gate, annotando l'inizio di ogni tentativo con riferimento, numero di tentativo ed esecutore. Senza `--mode` il comportamento resta quello attuale. La cattura dell'output non cambia: il rilevamento della quota, il parsing del verdetto e i log in `logs/<id>/attempt-<n>.cloud.log` sono identici.
+
+**REQ-REV-033.** Al termine del comando, se esistono task con `needs_human`, relay deve stampare prima del riepilogo una sezione `Intervento richiesto`. Per ogni task la sezione indica il riferimento, il motivo (tentativi cloud finiti, problemi bloccanti in review, quota finita) e il file da consultare (`LOG.md` e, se presente, `logs/<id>/attempt-<n>.gates.log`).
 
 Verifica: usa un OpenCode finto che produce testi controllati. Scrivi un test per ogni caso.
 

@@ -19,6 +19,7 @@ import { checkServer, listModels, startServer, stopServer, resolveModelId, write
 import { runPi } from '../integrations/pi.mjs';
 import { runGate, taskGates, integrationGate, appendGateLog } from '../integrations/gates.mjs';
 import { takeLease, recoverLeases } from './lease.mjs';
+import { interactiveEnabled } from '../cli/interactive.mjs';
 import { applyFixImpact } from '../review/fix.mjs';
 import { mapCommand } from '../cli/map.mjs';
 import { evaluateAlarms } from '../stats/stats.mjs';
@@ -163,6 +164,8 @@ async function runAttempt(ctx) {
 
   const env = filteredEnv(config, { PI_CODING_AGENT_DIR: path.join(relayDir(root), 'runtime', 'pi-agent') });
   const message = externalMessage('Esegui il task descritto nelle istruzioni di sistema');
+  // REQ-RUN-047: in modalità interactive l'inizio del tentativo è evidente.
+  if (interactiveEnabled()) console.log(M.attemptHeader(ref, attempt, 'locale'));
   const pi = await runPi({
     config, cwd: wt.dir, env, promptFile, message, modelId,
     timeoutMs: (config.local.taskTimeoutSeconds ?? 1200) * 1000,
@@ -268,9 +271,11 @@ export async function mergeSequence(ctx) {
   });
 }
 
-// REQ-RUN-043: tentativi finiti.
-async function escalateTask(ctx, attempt) {
-  const { root, config, feature, ref, taskFile } = ctx;
+// REQ-RUN-043: tentativi finiti. REQ-ALG-059: la riga indica la causa
+// dell'ultimo tentativo e il file di log da consultare.
+async function escalateTask(ctx, attempt, cause) {
+  const { root, config, feature, ref, taskFile, task } = ctx;
+  const label = M.failCause(cause);
   await withLock(root, feature.slug, async () => {
     await withLock(root, 'state', async () => {
       await replaceField(taskFile, 'status', 'escalate');
@@ -278,10 +283,11 @@ async function escalateTask(ctx, attempt) {
       await replaceField(taskFile, 'branch', null);
       await replaceField(taskFile, 'attempts', attempt);
     });
-    await git.removeTaskWorktree(root, config, feature.slug, padded(ctx.task.id));
+    await git.removeTaskWorktree(root, config, feature.slug, padded(task.id));
   });
   await recordEvent(root, 'escalation', { feature: feature.slug, task: ref, attempts: attempt });
-  await appendLog(path.join(featureDir(root, feature.slug), 'LOG.md'), ref, 'escalated', `${attempt} tentativi falliti`);
+  await appendLog(path.join(featureDir(root, feature.slug), 'LOG.md'), ref, 'escalated',
+    `${attempt} tentativi falliti (${label}): log in logs/${padded(task.id)}/attempt-${attempt}`);
   await notifyRun(root, config, 'task_escalated', { ref, command: 'relay review' });
 }
 
@@ -294,6 +300,7 @@ async function executeTask(ctx) {
   const logDir = path.join(dir, 'logs', padded(task.id));
   const from = task.status;
   let counted = 0;
+  let lastCause = null;
   let featureState = feature.state;
 
   const restore = (status) => withLock(root, 'state', async () => {
@@ -362,6 +369,7 @@ async function executeTask(ctx) {
       if (!outcome.ok) {
         await commitAttempt();
         await recordAttempt({ ...attemptCtx, attempt }, outcome, outcome.failReason);
+        lastCause = outcome.failReason;
         context = outcome.tail;
         continue;
       }
@@ -375,6 +383,7 @@ async function executeTask(ctx) {
         return { merged: true };
       }
       await commitAttempt();
+      lastCause = merged.cause;
       if (merged.cause === 'merge_conflict') {
         // REQ-RUN-041: merge annullato, tentativo contato, worktree ricreato dal branch aggiornato.
         await recordAttempt({ ...attemptCtx, attempt }, outcome, 'merge_conflict');
@@ -398,7 +407,7 @@ async function executeTask(ctx) {
         });
       }
     }
-    await escalateTask({ ...attemptCtx, task }, attempt);
+    await escalateTask({ ...attemptCtx, task }, attempt, lastCause);
     summary.escalated += 1;
     return { escalated: true };
   } catch (error) {

@@ -5,7 +5,7 @@ import { featureDir } from '../core/paths.mjs';
 import { readFeatures, currentActions } from '../core/features.mjs';
 import { renderIndexes } from '../core/masterplan.mjs';
 import { withLock } from '../core/lock.mjs';
-import { appendLog, appendJsonl } from '../core/log.mjs';
+import { appendLog, appendJsonl, lastLogEntry } from '../core/log.mjs';
 import { recordEvent } from '../core/events.mjs';
 import { replaceField } from '../core/frontmatter.mjs';
 import { writeAtomic } from '../core/atomic.mjs';
@@ -19,6 +19,7 @@ import { ensureFeatureState, mergeSequence, installInterrupt, notifyRun } from '
 import { buildBatches } from '../review/batch.mjs';
 import { parseVerdict } from '../review/verdict.mjs';
 import { createFixTasks, promoteOrigin } from '../review/fix.mjs';
+import { interactiveEnabled } from './interactive.mjs';
 import * as M from './messages.mjs';
 
 const padded = (id) => String(id).padStart(3, '0');
@@ -139,6 +140,8 @@ async function cloudAttempt({ root, config, task, ref, taskFile, logDir, attempt
   const models = modelPool(config, opts.model ?? config.cloud?.models?.developer ?? null);
   let lastOutput = '';
   let lastModel = models[0] ?? null;
+  // REQ-REV-032: in modalità interactive l'inizio del tentativo è evidente.
+  if (interactiveEnabled()) console.log(M.attemptHeader(ref, attempt, 'cloud'));
   for (let i = 0; i < models.length; i += 1) {
     lastModel = models[i];
     const run = await runOpenCode({
@@ -197,8 +200,10 @@ async function handleQuota({ root, config, task, feature, ref, taskFile, logDir,
   await notifyRun(root, config, 'quota_exhausted', { ref });
 }
 
-// REQ-REV-012: tentativi cloud finiti.
-async function cloudExhausted({ root, config, task, feature, ref, taskFile, attempt }) {
+// REQ-REV-012: tentativi cloud finiti. REQ-ALG-059: la riga indica la causa
+// dell'ultimo tentativo e il file di log da consultare.
+async function cloudExhausted({ root, config, task, feature, ref, taskFile, attempt }, cause) {
+  const label = M.failCause(cause);
   await withLock(root, feature.slug, async () => {
     await withLock(root, 'state', async () => {
       await replaceField(taskFile, 'status', 'escalate');
@@ -210,7 +215,7 @@ async function cloudExhausted({ root, config, task, feature, ref, taskFile, atte
     await git.removeTaskWorktree(root, config, feature.slug, padded(task.id));
   });
   await appendLog(path.join(featureDir(root, feature.slug), 'LOG.md'), ref, 'escalated',
-    `${attempt} tentativi cloud falliti: serve un intervento umano`);
+    `${attempt} tentativi cloud falliti (${label}): serve un intervento umano — log in logs/${padded(task.id)}/attempt-${attempt}`);
   await notifyRun(root, config, 'needs_human', { ref });
 }
 
@@ -223,6 +228,7 @@ async function executeCloudTask(ctx) {
   const logDir = path.join(dir, 'logs', padded(task.id));
   const from = task.status;
   let counted = 0;
+  let lastCause = null;
 
   const restore = (status) => withLock(root, 'state', async () => {
     await replaceField(taskFile, 'status', status);
@@ -276,6 +282,7 @@ async function executeCloudTask(ctx) {
       if (!outcome.ok) {
         await commitAttempt();
         await recordCloudAttempt({ ...attemptCtx, attempt }, outcome, outcome.failReason);
+        lastCause = outcome.failReason;
         context = outcome.tail;
         continue;
       }
@@ -288,6 +295,7 @@ async function executeCloudTask(ctx) {
         return { merged: true };
       }
       await commitAttempt();
+      lastCause = merged.cause;
       if (merged.cause === 'merge_conflict') {
         await recordCloudAttempt({ ...attemptCtx, attempt }, outcome, 'merge_conflict');
         await withLock(root, feature.slug, async () => {
@@ -307,7 +315,7 @@ async function executeCloudTask(ctx) {
         });
       }
     }
-    await cloudExhausted({ ...attemptCtx, attempt: counted });
+    await cloudExhausted({ ...attemptCtx, attempt: counted }, lastCause);
     summary.needsHuman = true;
     return { needsHuman: true };
   } catch (error) {
@@ -419,7 +427,9 @@ async function applyVerdict(root, config, feature, batch, verdict, diffs, summar
     if (minor.length) await appendLog(logFile, task.ref, 'review_minor', minorList(minor));
     if (round >= maxRounds) {
       await withLock(root, 'state', () => replaceField(file, 'needs_human', true));
-      await appendLog(logFile, task.ref, 'needs_human', `Problemi bloccanti al giro ${round}: servono fix manuali`);
+      // REQ-ALG-058: l'elenco dei problemi bloccanti resta in LOG.md.
+      const blockingList = blocking.map((issue) => `${issue.file ?? '-'}: ${issue.problem ?? ''}`).join('; ');
+      await appendLog(logFile, task.ref, 'needs_human', `Problemi bloccanti al giro ${round} (servono fix manuali): ${blockingList}`);
       await notifyRun(root, config, 'needs_human', { ref: task.ref });
       summary.needsHuman = true;
       continue;
@@ -453,6 +463,8 @@ async function reviewBatch(root, config, batch, diffs, summary, holder) {
   const model = config.cloud?.models?.reviewer ?? config.cloud?.models?.developer ?? null;
   const timeoutMs = (config.cloud?.taskTimeoutSeconds ?? 1800) * 1000;
   const onChild = (child) => { holder.child = child; };
+  // REQ-REV-032: in modalità interactive il lotto in corso è evidente.
+  if (interactiveEnabled()) console.log(M.reviewHeader(batch.tasks.map((task) => task.ref).join(', ')));
   const run = await runOpenCode({ config, cwd: integrationDir, model, message, timeoutMs, onChild });
   holder.child = null;
   if (quotaHit(run.output, run.code, config)) return { quota: true };
@@ -508,6 +520,44 @@ async function reviewPhase(root, config, opts, summary, holder) {
     if (outcome.quota) { summary.quota = true; break; }
     summary.reviewed += batch.tasks.length;
   }
+}
+
+// REQ-REV-033: l'ultimo file di log dei gate del task, se esiste.
+async function lastGatesFile(logDir) {
+  const names = await fs.readdir(logDir).catch(() => []);
+  const logs = names.filter((name) => /^attempt-\d+\.gates\.log$/.test(name))
+    .sort((left, right) => Number(/(\d+)/.exec(left)[1]) - Number(/(\d+)/.exec(right)[1]));
+  return logs.length ? logs[logs.length - 1] : null;
+}
+
+// REQ-REV-033: motivo del blocco e file da consultare per ogni task con needs_human.
+function interventionFallback(task) {
+  if (task.status === 'escalate') return 'tentativi cloud finiti';
+  if (task.status === 'paused') return 'quota finita: lavoro salvato in un commit WIP';
+  if ((task.review_rounds ?? 0) > 0) return `problemi bloccanti in review al giro ${task.review_rounds}`;
+  return 'intervento umano richiesto';
+}
+
+async function humanInterventions(root, features) {
+  const rows = [];
+  const relative = (file) => path.relative(root, file).split(path.sep).join('/');
+  for (const feature of features) {
+    for (const task of feature.tasks ?? []) {
+      if (!task.needs_human) continue;
+      const ref = refOf(feature.slug, task.id);
+      const dir = featureDir(root, feature.slug);
+      const entry = await lastLogEntry(path.join(dir, 'LOG.md'), ref,
+        ['escalated', 'needs_human', 'quota_interruption', 'changes']);
+      const gates = await lastGatesFile(path.join(dir, 'logs', padded(task.id)));
+      rows.push({
+        ref,
+        reason: entry?.detail ?? interventionFallback(task),
+        log: relative(path.join(dir, 'LOG.md')),
+        gates: gates ? relative(path.join(dir, 'logs', padded(task.id), gates)) : null,
+      });
+    }
+  }
+  return rows;
 }
 
 // Sezione 10.12: passaggio cloud in due fasi, lavoro cloud e review.
@@ -581,8 +631,15 @@ export async function reviewCommand(root, config, opts = {}) {
   else if (summary.quota) exitCode = 3;
 
   summary.seconds = Math.round((Date.now() - started) / 1000);
-  if (opts.json) console.log(JSON.stringify(summary, null, 2));
-  else console.log(M.reviewSummary(summary));
+  // REQ-REV-033: la sezione "Intervento richiesto" viene prima del riepilogo.
+  const interventions = await humanInterventions(root, await readFeatures(root));
+  if (opts.json) {
+    summary.interventions = interventions;
+    console.log(JSON.stringify(summary, null, 2));
+  } else {
+    if (interventions.length) console.log([M.interventionHeader, ...interventions.map(M.interventionLine)].join('\n'));
+    console.log(M.reviewSummary(summary));
+  }
   await renderIndexes(root, await currentActions(root, config));
   if (exitCode) process.exitCode = exitCode;
   return summary;

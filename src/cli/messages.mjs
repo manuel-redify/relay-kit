@@ -39,7 +39,7 @@ export const planBriefBoth='Usa --brief oppure --brief-file, non entrambi.';
 export const planFeatureRemoved=(slug)=>`La feature ${slug} è stata tolta dal masterplan dopo la sessione.`;
 export const planMasterUnreadable=(file,message)=>`Masterplan non leggibile dopo la sessione: ${file}: ${message}`;
 export const planApprove=(scope)=>`relay approve ${scope}`;
-export const runUsage='Uso: relay run [--feature <slug>] [--max-tasks N] [--watch] [--dry-run]';
+export const runUsage='Uso: relay run [--feature <slug>] [--max-tasks N] [--watch] [--dry-run] [--mode interactive]';
 export const runQueueEmpty='Coda vuota';
 export const runServerDown=(baseUrl,command)=>`Server locale non raggiungibile su ${baseUrl}. Avvialo con: ${command}`;
 export const runServerDownNoExe=(baseUrl)=>`Server locale non raggiungibile su ${baseUrl}. Avvialo manualmente oppure imposta local.server.exe e local.server.autostart in .relay/config.json`;
@@ -52,14 +52,34 @@ export const runDryRun=(value)=>[
   'Comandi che relay eseguirebbe:',
   ...value.commands.map((command) => `- ${command}`),
 ].join('\n');
-export const reviewUsage='Uso: relay review [--feature <slug>] [--only cloud|review] [--model <id>] [--max-tasks N] [--dry-run]';
+export const reviewUsage='Uso: relay review [--feature <slug>] [--only cloud|review] [--model <id>] [--max-tasks N] [--dry-run] [--mode interactive]';
 export const reviewBadOnly=(value)=>`Valore non valido per --only: ${value}. Sono ammessi cloud e review.`;
+// REQ-RUN-047/REQ-REV-032: per run e review l'unica modalità è interactive.
+export const runBadMode=(value)=>`Valore non valido per --mode: ${value}. Per run e review è ammesso solo interactive.`;
 export const reviewDryRun=(value)=>[
   `Task cloud: ${value.cloud.length ? value.cloud.join(', ') : 'nessuno'}`,
   `Lotti di review: ${value.batches.length}`,
   ...value.batches.map((batch)=>`- ${batch.feature}: ${batch.tasks.join(', ')} (${batch.tokens} token)`),
 ].join('\n');
 export const reviewSummary=(value)=>`Riepilogo: ${value.cloud} task cloud, ${value.reviewed} task revisionati, ${value.approved} approvati, ${value.merged} uniti, ${value.attempts} tentativi, ${value.seconds}s`;
+
+// --- REQ-REV-033: intervento umano richiesto a fine passaggio cloud ---
+export const interventionHeader='Intervento richiesto:';
+export const interventionLine=(row)=>`- ${row.ref} — ${row.reason} (vedi ${row.log}${row.gates?`, ${row.gates}`:''})`;
+
+// --- REQ-RUN-047/REQ-REV-032: intestazioni in modalità interactive ---
+export const attemptHeader=(ref,attempt,executor)=>`[relay] ${ref} — tentativo ${attempt} (${executor})`;
+export const gateHeader=(name)=>`[relay] gate ${name}`;
+export const reviewHeader=(refs)=>`[relay] review di ${refs}`;
+
+// --- REQ-ALG-059: causa dell'ultimo tentativo in LOG.md ---
+export const failCause=(cause)=>{
+  const text=String(cause??'errore sconosciuto');
+  if(text.startsWith('gate:'))return `gate ${text.slice(5)} rosso`;
+  if(text==='merge_conflict')return 'conflitto di merge';
+  if(text==='integration_gate')return 'gate di integrazione rosso';
+  return text;
+};
 export const closeUsage='Uso: relay close <slug> [--approve [--learnings all|none|<n,n,...>]] [--finish] [--dry-run]';
 export const closePrdUsage='Uso: relay close-prd <prd> [--dry-run]';
 export const closeMissingSlug='Argomento mancante. Usa: relay close <slug>';
@@ -322,6 +342,14 @@ export const featureNotFound=(slug)=>`Feature non trovata: ${slug}`;
 export const taskNotFound=(ref)=>`Task non trovato: ${ref}`;
 export const resumeMissing='Argomento mancante. Usa: relay resume <feature>/<id>';
 export const taskNoHuman=(ref)=>`Il task ${ref} non richiede intervento umano. Usa --force.`;
+// REQ-RES-006: motivo del blocco, campi ripristinati e prossimo passo.
+export const resumeDone=(value)=>{
+  const rows=[`Task ${value.ref} ripristinato.`];
+  if(value.reason) rows.push(`Motivo del blocco: ${value.reason}`);
+  rows.push(`Campi ripristinati: needs_human=false, attempts=0, review_rounds=0, lease=nullo, stato=${value.status}.`);
+  rows.push(`Prossimo passo: ${value.next}`);
+  return rows.join('\n');
+};
 export const approveMissing='Argomento mancante. Usa: relay approve <slug>';
 export const approveAmbiguous=(slug)=>`Lo slug ${slug} è sia un masterplan sia una feature: usa un altro nome.`;
 export const approveMasterExists='Masterplan già approvato.';
