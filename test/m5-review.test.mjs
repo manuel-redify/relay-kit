@@ -718,6 +718,30 @@ test('S-17 REQ-ALG-057 REQ-ALG-058: secondo giro di review con changes va in nee
   }
 });
 
+test('REQ-REV-034: verdetto changes con fix task notifica i problemi e li conta nel riepilogo', async () => {
+  const { root } = await project('rev034');
+  ocEnv(root, 'changes');
+  await fakeOpencode(root);
+  await fakePi(root);
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Da revisionare', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    const first = await jsonReview(root, config);
+    assert.equal(first.exitCode ?? 0, 0);
+    assert.match(first.err, /\[relay\] Review di cart\/001: 2 problemi bloccanti, 2 fix task creati\. Esegui: relay review/,
+      'REQ-REV-034: notifica con comando sul canale degli errori');
+    assert.equal(first.result.fixes, 2, 'REQ-REV-034: fix creati nel riepilogo finale');
+    const state = JSON.parse(await fs.readFile(path.join(root, '.relay', 'notify-state.json'), 'utf8'));
+    assert.equal(state.keys.review_changes, 'review_changes:cart/001 giro 1', 'REQ-REV-034: chiave con il giro di review');
+    const entry = state.history.find((item) => item.event === 'review_changes');
+    assert.match(entry?.text ?? '', /2 fix task creati\. Esegui: relay review$/, 'REQ-REV-034: testo nello storico');
+    const names = (await fs.readdir(path.join(root, '.relay', 'features', 'cart', 'tasks'))).filter((name) => name.includes('-fix-')).sort();
+    assert.deepEqual(names, ['002-fix-001.md', '003-fix-001.md'], 'REQ-REV-034: i fix task esistono davvero');
+  } finally {
+    clearOc();
+  }
+});
+
 test('REQ-REV-033: sezione Intervento richiesto con motivo e file da consultare', async () => {
   const { root } = await project('interv');
   ocEnv(root, 'fail');

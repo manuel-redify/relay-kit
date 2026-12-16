@@ -61,7 +61,10 @@ export const reviewDryRun=(value)=>[
   `Lotti di review: ${value.batches.length}`,
   ...value.batches.map((batch)=>`- ${batch.feature}: ${batch.tasks.join(', ')} (${batch.tokens} token)`),
 ].join('\n');
-export const reviewSummary=(value)=>`Riepilogo: ${value.cloud} task cloud, ${value.reviewed} task revisionati, ${value.approved} approvati, ${value.merged} uniti, ${value.attempts} tentativi, ${value.seconds}s`;
+export const reviewSummary=(value)=>`Riepilogo: ${value.cloud} task cloud, ${value.reviewed} task revisionati, ${value.approved} approvati, ${value.merged} uniti, ${value.fixes} fix creati, ${value.attempts} tentativi, ${value.seconds}s`;
+
+// --- REQ-REV-034: notifica dei fix task creati dal verdetto ---
+export const reviewChanges=(ref,blocking,fixes)=>`Review di ${ref}: ${blocking} problemi bloccanti, ${fixes} fix task creati`;
 
 // --- REQ-REV-033: intervento umano richiesto a fine passaggio cloud ---
 export const interventionHeader='Intervento richiesto:';
@@ -284,6 +287,7 @@ export function notifyCatalog(){
     quota_exhausted: ['Quota cloud finita. Lavoro salvato', 'relay review'],
     server_down: ['Server locale non raggiungibile', ''],
     review_parse_error: ['Verdetto non valido. Task invariati', 'relay review'],
+    review_changes: ['Problemi bloccanti in review', 'relay review'],
     feature_ready_to_close: ['Feature pronta per la chiusura', 'relay close'],
     feature_closing_ready: ['Report pronto: leggi e approva', 'relay close'],
     close_conflict: ['Conflitto con il ramo di base', 'Risolvi a mano nel worktree'],

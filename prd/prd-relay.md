@@ -1250,6 +1250,8 @@ Verifica: usa un OpenCode finto che produce testi controllati. Scrivi un test pe
 7. Reviewer che modifica i file.
 8. Batch diviso per il limite di token.
 
+**REQ-REV-034.** Quando il verdetto crea fix task, relay deve inviare la notifica `review_changes` con un messaggio che indica il riferimento del task, il numero di problemi bloccanti e il numero di fix task creati, e con il comando `relay review`. La chiave della notifica deve cambiare a ogni giro di review, così la deduplica (REQ-NTF-006) non sopprime il giro successivo. Il numero dei fix task creati deve comparire anche nel riepilogo finale del comando.
+
 ### 10.13 `relay close <slug>`
 
 **REQ-CLS-001.** `relay close <slug> [--approve [--learnings all|none|<n,n,...>]] [--finish] [--dry-run]` deve avere tre fasi: preparazione (predefinita), approvazione (`--approve`), fine (`--finish`).
@@ -1487,6 +1489,7 @@ I campi non disponibili hanno valore nullo. I token di OpenCode possono mancare.
 | `quota_exhausted` | Quota cloud finita. Lavoro salvato | `relay review` (più tardi) |
 | `server_down` | Server locale non raggiungibile | Comando di avvio del server |
 | `review_parse_error` | Verdetto non valido. Task invariati | `relay review` |
+| `review_changes` | Review: problemi bloccanti, fix task creati | `relay review` |
 | `feature_ready_to_close` | Feature pronta per la chiusura | `relay close <slug>` |
 | `feature_closing_ready` | Report pronto: leggi e approva | `relay close <slug> --approve` |
 | `close_conflict` | Conflitto con il ramo di base | Risolvi a mano nel worktree |

@@ -439,6 +439,15 @@ async function applyVerdict(root, config, feature, batch, verdict, diffs, summar
       impacted: entry.impacted ?? [], diff: diffs.get(task.ref) ?? '', ref: task.ref,
     });
     await appendLog(logFile, task.ref, 'changes', `${blocking.length} problemi bloccanti: ${created.length} fix task creati`);
+    // REQ-REV-034: l'utente deve vedere i fix task anche senza aprire LOG.md.
+    if (created.length) {
+      summary.fixes += created.length;
+      await notifyRun(root, config, 'review_changes', {
+        ref: `${task.ref} giro ${round}`,
+        message: M.reviewChanges(task.ref, blocking.length, created.length),
+        command: 'relay review',
+      });
+    }
   }
 
   // REQ-REV-029
@@ -571,7 +580,7 @@ export async function reviewCommand(root, config, opts = {}) {
   assertModelReference(opts.model ?? null);
 
   const summary = {
-    cloud: 0, reviewed: 0, approved: 0, merged: 0, attempts: 0, batches: 0,
+    cloud: 0, reviewed: 0, approved: 0, merged: 0, fixes: 0, attempts: 0, batches: 0,
     parseErrors: 0, needsHuman: false, quota: false, reason: null, seconds: 0,
   };
 

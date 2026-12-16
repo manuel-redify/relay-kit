@@ -329,7 +329,7 @@ test('REQ-NTF-007: il catalogo copre tutti gli eventi della sezione 10.16', asyn
   const start = prd.indexOf('Catalogo degli eventi', prd.indexOf('### 10.16'));
   const section = prd.slice(start, prd.indexOf('\n---', start));
   const expected = [...section.matchAll(/^\|\s*`([a-z_]+)`\s*\|/gm)].map((match) => match[1]);
-  assert.equal(expected.length, 13, 'REQ-NTF-007: tredici eventi nel PRD');
+  assert.equal(expected.length, 14, 'REQ-NTF-007: quattordici eventi nel PRD');
   const catalog = notifyCatalog();
   assert.deepEqual(Object.keys(catalog).sort(), [...expected].sort(), 'REQ-NTF-007: catalogo completo');
   for (const [event, [message]] of Object.entries(catalog)) {
