@@ -8,6 +8,7 @@ import { composePrompt } from '../core/prompt.mjs';
 import { schema } from '../core/schema.mjs';
 import { validate } from '../core/validator.mjs';
 import { writeAtomic } from '../core/atomic.mjs';
+import { createUi } from '../core/ui.mjs';
 import { parseFrontmatter } from '../core/frontmatter.mjs';
 import { renderPlanTables, taskSection } from '../core/planTable.mjs';
 import { readMasters } from '../core/masterplan.mjs';
@@ -96,14 +97,17 @@ async function deliver(root, config, opts, command, slug, text) {
 }
 
 function report(result, opts) {
-  const color = M.shouldColor({ isTTY: process.stdout.isTTY, noColor: !!opts['no-color'], env: process.env });
+  const ui = createUi({ stream: process.stdout, noColor: !!opts['no-color'], env: process.env });
   if (opts.json) { console.log(JSON.stringify(result, null, 2)); return; }
   if (result.unchanged) { console.log(M.planUnchanged); return; }
   if (result.map && !result.map.ok) console.error(M.warning(M.planMapFailed(result.map.error)));
   for (const warning of result.warnings || []) console.error(M.warning(warning));
   if (!result.session) { console.log(M.planPrintInstructions(result.promptFile, result.validate, result.approve)); return; }
   if (result.exitCode) console.error(M.warning(M.planSessionFailed(result.exitCode)));
-  for (const issue of result.validation) console.log(M.issueLine(issue, color));
+  for (const issue of result.validation) {
+    const label = ui.paint(M.issueLabel(issue.level), issue.level === 'error' ? 'red' : 'yellow');
+    console.log(M.issueLine(issue, label));
+  }
   const errors = result.validation.filter((issue) => issue.level === 'error').length;
   const warnings = result.validation.filter((issue) => issue.level === 'warning').length;
   console.log(M.totalsLine(errors, warnings));

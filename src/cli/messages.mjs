@@ -303,16 +303,9 @@ export const verboseNote=(text)=>`[relay] ${text}`;
 
 // --- M8: avvisi e righe di stampa condivise (REQ-NFR-005, REQ-CLI-004) ---
 export const warning=(text)=>`[relay] Avviso: ${text}`;
-export const issueLabel=(level,color)=>level==='error'?paint('ERRORE','red',color):paint('AVVISO','yellow',color);
-export const issueLine=(issue,color)=>`${issueLabel(issue.level,color)} ${issue.file}: ${issue.message}`;
+export const issueLabel=(level)=>level==='error'?'ERRORE':'AVVISO';
+export const issueLine=(issue,label)=>`${label} ${issue.file}: ${issue.message}`;
 export const totalsLine=(errors,warnings)=>`Totale: ${errors} errori, ${warnings} avvisi`;
-
-// --- M8: colore (REQ-CLI-005) ---
-const ANSI={red:'\u001b[31m',yellow:'\u001b[33m',reset:'\u001b[0m'};
-export function shouldColor({isTTY=false,noColor=false,env={}}={}){
-  return Boolean(isTTY)&&!noColor&&!env.NO_COLOR;
-}
-export function paint(text,name,enabled){return enabled?`${ANSI[name]}${text}${ANSI.reset}`:text;}
 
 // --- M8: riepilogo di status (REQ-STA-001/002) ---
 export const statusPrd=(prd,closed,total)=>`PRD ${prd}: ${closed}/${total} feature chiuse`;

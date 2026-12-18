@@ -7,7 +7,8 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { main } from '../src/cli/router.mjs';
-import { shouldColor, rootNotFound, approveActiveExists, taskNoHuman, gitDetachedHead, opencodeMissing } from '../src/cli/messages.mjs';
+import { rootNotFound, approveActiveExists, taskNoHuman, gitDetachedHead, opencodeMissing } from '../src/cli/messages.mjs';
+import { createUi } from '../src/core/ui.mjs';
 import { writeAtomic } from '../src/core/atomic.mjs';
 import { findRoot } from '../src/core/paths.mjs';
 import { DEFAULTS } from '../src/core/config.mjs';
@@ -230,10 +231,10 @@ test('REQ-CLI-004: gli errori vanno in italiano sul canale degli errori', async 
 });
 
 test('REQ-CLI-005: il colore è attivo solo su terminale senza --no-color né NO_COLOR', () => {
-  assert.equal(shouldColor({ isTTY: true, env: {} }), true, 'REQ-CLI-005: terminale');
-  assert.equal(shouldColor({ isTTY: false, env: {} }), false, 'REQ-CLI-005: non terminale');
-  assert.equal(shouldColor({ isTTY: true, noColor: true, env: {} }), false, 'REQ-CLI-005: --no-color');
-  assert.equal(shouldColor({ isTTY: true, env: { NO_COLOR: '1' } }), false, 'REQ-CLI-005: NO_COLOR');
+  assert.equal(createUi({ stream: { isTTY: true }, env: {} }).color, true, 'REQ-CLI-005: terminale');
+  assert.equal(createUi({ stream: { isTTY: false }, env: {} }).color, false, 'REQ-CLI-005: non terminale');
+  assert.equal(createUi({ stream: { isTTY: true }, noColor: true, env: {} }).color, false, 'REQ-CLI-005: --no-color');
+  assert.equal(createUi({ stream: { isTTY: true }, env: { NO_COLOR: '1' } }).color, false, 'REQ-CLI-005: NO_COLOR');
 });
 
 test('REQ-CLI-007: approve prende il blocco di stato e riscrive masterplan e indice', async () => {
@@ -298,7 +299,8 @@ test('REQ-TST-003: i programmi finti richiesti sono presenti nella suite', async
 });
 
 test('REQ-TST-004: ogni test nomina un REQ- e trace elenca i requisiti senza test', async () => {
-  const prd = await fs.readFile(path.join(repoRoot, 'prd', 'prd-relay.md'), 'utf8');
+  const prd = (await Promise.all(['prd-relay.md', 'prd-cli-ux-relay.md']
+    .map((file) => fs.readFile(path.join(repoRoot, 'prd', file), 'utf8')))).join('\n');
   const files = m8TestFiles().map((file) => [file.name, file.text]);
   const result = coverage({ prd, files });
   assert.deepEqual(result.testsWithoutId, [], 'REQ-TST-004: nessun test senza identificatore');

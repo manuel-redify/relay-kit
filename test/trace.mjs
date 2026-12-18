@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
-const prdPath = path.join(root, 'prd', 'prd-relay.md');
+const prdDir = path.join(root, 'prd');
 const testDir = here;
 
 // Requisiti che per natura non sono automatizzabili in questa suite.
@@ -74,7 +74,10 @@ export function coverage({ prd, files }) {
 }
 
 function main() {
-  const prd = fs.readFileSync(prdPath, 'utf8');
+  const prd = fs.readdirSync(prdDir)
+    .filter((file) => file.endsWith('.md'))
+    .map((file) => fs.readFileSync(path.join(prdDir, file), 'utf8'))
+    .join('\n');
   const files = fs
     .readdirSync(testDir)
     .filter((f) => f.endsWith('.test.mjs'))
