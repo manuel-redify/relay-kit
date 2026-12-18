@@ -62,3 +62,13 @@ export async function appendGateLog(logDir, attempt, text) {
   await fs.mkdir(logDir, { recursive: true });
   await fs.appendFile(path.join(logDir, `attempt-${attempt}.gates.log`), `${text}\n`, 'utf8');
 }
+
+// REQ-RES-007: al resume i log dei tentativi precedenti diventano .old, così i
+// numeri di tentativo ripartono da 1 senza accodarsi ai fallimenti pre-fix.
+export async function rotateAttemptLogs(logDir) {
+  const names = await fs.readdir(logDir).catch(() => []);
+  for (const name of names) {
+    if (!/^attempt-\d+\.(gates|cloud)\.log$/.test(name)) continue;
+    await fs.rename(path.join(logDir, name), path.join(logDir, `${name}.old`));
+  }
+}

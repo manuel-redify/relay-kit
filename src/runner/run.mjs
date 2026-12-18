@@ -17,7 +17,7 @@ import { killTree } from '../integrations/spawn.mjs';
 import * as git from '../integrations/git.mjs';
 import { checkServer, listModels, startServer, stopServer, resolveModelId, writeModelsJson, serverStartCommand } from '../integrations/server.mjs';
 import { runPi } from '../integrations/pi.mjs';
-import { runGate, taskGates, integrationGate, appendGateLog } from '../integrations/gates.mjs';
+import { runGate, taskGates, integrationGate, appendGateLog, rotateAttemptLogs } from '../integrations/gates.mjs';
 import { takeLease, recoverLeases } from './lease.mjs';
 import { interactiveEnabled } from '../cli/interactive.mjs';
 import { applyFixImpact } from '../review/fix.mjs';
@@ -257,7 +257,9 @@ export async function mergeSequence(ctx) {
       await replaceField(taskFile, 'lease', null);
       await replaceField(taskFile, 'branch', null);
     });
-    await appendLog(path.join(featureDir(root, feature.slug), 'LOG.md'), ref, 'merged', `Commit di merge ${String(merge.commit).slice(0, 7)}`);
+    // REQ-GIT-032: un merge senza commit non registra il HEAD come commit di merge.
+    const mergeDetail = merge.noop ? 'Nessun commit di merge: il branch del task è già integrato' : `Commit di merge ${String(merge.commit).slice(0, 7)}`;
+    await appendLog(path.join(featureDir(root, feature.slug), 'LOG.md'), ref, 'merged', mergeDetail);
     summary.merged += 1;
     // REQ-ALG-040..043: il merge di un fix task avvia l'analisi di impatto.
     if (task.kind === 'fix') {
@@ -324,6 +326,8 @@ async function executeTask(ctx) {
     await replaceField(taskFile, 'status', 'running');
   });
   await appendLog(path.join(dir, 'LOG.md'), ref, 'running', 'Task avviato dal ciclo locale');
+  // REQ-RUN-048: ogni ciclo riparte da attempt-1, i log del ciclo precedente diventano .old.
+  await rotateAttemptLogs(logDir);
 
   try {
     // REQ-RUN-020.3: worktree del task. Un worktree esistente con il suo branch viene riusato,

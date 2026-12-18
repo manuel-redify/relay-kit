@@ -199,7 +199,12 @@ export async function mergeTask(cwd, config, { ref, branch }) {
   const previous = await headOf(cwd, config);
   const args = ['merge', '--no-ff', '--no-edit', '-m', `merge task ${ref}`, ...(await identityArgs(cwd, config)), branch];
   const result = await runGit(cwd, args, { config, allowFail: true });
-  if (result.code === 0) return { conflict: false, previous, commit: await headOf(cwd, config) };
+  if (result.code === 0) {
+    const head = await headOf(cwd, config);
+    // REQ-GIT-032: merge no-op, HEAD non cambia e non esiste un commit di merge.
+    const noop = head === previous;
+    return { conflict: false, noop, previous, commit: noop ? null : head };
+  }
   const mergeHead = await runGit(cwd, ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { config, allowFail: true });
   if (mergeHead.code === 0) {
     await runGit(cwd, ['merge', '--abort'], { config, allowFail: true });

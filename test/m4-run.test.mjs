@@ -81,6 +81,8 @@ if (scenario === 'slow') {
   await new Promise((resolve) => setTimeout(resolve, 800));
   console.log('Error: connect ECONNREFUSED 127.0.0.1:9 (fetch failed)');
   process.exit(1);
+} else if (scenario === 'no-change') {
+  // nessuna modifica nel worktree: il commit non ha nulla da fare
 }
 console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', usage: { input: 11, output: 6, cacheRead: 2 } } }));
 console.log(JSON.stringify({ type: 'turn_end' }));
@@ -472,6 +474,66 @@ test('S-08 REQ-RUN-042/REQ-GIT-031: run con gate di integrazione rosso', async (
     assert.equal(attempts[1].passed, true);
     assert.equal((await readTask(root, 'cart', '001.md')).status, 'merged');
     assert.ok(!existsSync(path.join(wtRoot, 'cart', '_feature', 'broken.txt')), 'integrazione ripulita');
+  } finally {
+    await live.close();
+    delete process.env.FAKE_SCENARIO;
+  }
+});
+
+// REQ-GIT-032: ok.txt è già nel repository, così il gate del task passa senza
+// modifiche, il commit non ha nulla da fare e il merge del branch non crea
+// nessun commit: relay non deve registrare il HEAD come commit di merge.
+test('REQ-GIT-032 REQ-REV-022: merge no-op non registra il HEAD come commit di merge', async () => {
+  process.env.FAKE_SCENARIO = 'no-change';
+  const { root } = await project('git032');
+  await write(root, 'ok.txt', 'già presente\n');
+  await gitOut(root, ['add', '-A']);
+  await gitOut(root, ['commit', '-m', 'ok già presente']);
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Nessuna modifica' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const { result } = await jsonRun(root, config);
+    assert.equal(result.merged, 1, 'il task passa a merged');
+    const log = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'LOG.md'), 'utf8');
+    assert.match(log, /\| cart\/001 \| merged \| Nessun commit di merge/, 'REQ-GIT-032: riga di LOG.md senza hash');
+    assert.doesNotMatch(log, /\| cart\/001 \| merged \| Commit di merge [0-9a-f]+/, 'REQ-GIT-032: il HEAD non viene registrato');
+    const merges = (await events(root)).filter((event) => event.event === 'merge');
+    assert.equal(merges.length, 1, 'evento merge registrato');
+    assert.equal(merges[0].commit, null, 'REQ-GIT-032: evento merge con commit nullo');
+    const subjects = await gitOut(root, ['log', '--all', '--format=%s']);
+    assert.ok(!subjects.includes('merge task cart/001'), 'REQ-GIT-032: nessun commit di merge creato');
+    assert.equal((await readTask(root, 'cart', '001.md')).status, 'merged', 'stato del task invariato');
+  } finally {
+    await live.close();
+    delete process.env.FAKE_SCENARIO;
+  }
+});
+
+// REQ-RUN-048: i numeri di tentativo ripartono da 1 a ogni ciclo, così i log del
+// ciclo precedente vengono ruotati invece di restare i più recenti da leggere.
+test('REQ-RUN-048: il ciclo locale ruota i log del ciclo precedente', async () => {
+  process.env.FAKE_SCENARIO = 'ok';
+  const { root } = await project('run048');
+  await fakePi(root);
+  const live = await startFakeServer();
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Aggiungi totale' }]);
+    await write(root, '.relay/features/cart/logs/001/attempt-3.gates.log', 'PRE-FIX gate rosso al tentativo 3');
+    await write(root, '.relay/features/cart/logs/001/attempt-3.pi.jsonl', '{"turn_end":true}');
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const { result } = await jsonRun(root, config);
+    assert.equal(result.merged, 1);
+    const logDir = path.join(root, '.relay', 'features', 'cart', 'logs', '001');
+    const names = (await fs.readdir(logDir)).sort();
+    assert.ok(names.includes('attempt-3.gates.log.old'), 'REQ-RUN-048: log del ciclo precedente ruotato');
+    assert.ok(!names.includes('attempt-3.gates.log'), 'REQ-RUN-048: nessun log vecchio leggibile');
+    assert.ok(names.includes('attempt-3.pi.jsonl'), 'REQ-RUN-048: gli altri file restano invariati');
+    const fresh = await fs.readFile(path.join(logDir, 'attempt-1.gates.log'), 'utf8');
+    assert.ok(fresh.length > 0 && !fresh.includes('PRE-FIX'), 'REQ-RUN-048: log del ciclo corrente senza contenuto vecchio');
   } finally {
     await live.close();
     delete process.env.FAKE_SCENARIO;

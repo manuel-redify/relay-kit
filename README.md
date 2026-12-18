@@ -75,12 +75,12 @@ Sintassi generale: `relay <comando> [argomenti] [opzioni]`.
 | `relay approve <slug>` | Approva un masterplan (`relay approve <prd>`) o il piano di una feature |
 | `relay next` | Stampa il prossimo task eseguibile; `--explain` motiva ogni task |
 | `relay schema <tipo>` | Descrizione dello schema (`config`, `masterplan`, `plan`, `task`) |
-| `relay resume <feature>/<id>` | Ripristina un task che richiede intervento umano (`--force` per qualsiasi task); stampa motivo del blocco, campi ripristinati e prossimo passo |
+| `relay resume <feature>/<id>` | Ripristina un task che richiede intervento umano (`--force` per qualsiasi task); ruota i log dei tentativi in `.old`; stampa motivo del blocco, campi ripristinati e prossimo passo |
 | `relay map` | Costruisce la mappa del codice; `map show <parola>` e `map impact <file>` la interrogano |
 | `relay plan-prd <file>...` | Trasforma i PRD in masterplan (`masterplans/<prd>.yaml`) e scrive il prompt del planner |
 | `relay plan <slug>` | Pianifica una feature (o ripianifica con `--replan`) |
-| `relay run` | Ciclo locale: sceglie i task eseguibili, li esegue con Pi, fa merge e gate |
-| `relay review` | Passaggio cloud: lavoro con OpenCode e review dei diff (`--only cloud\|review`); alla fine elenca i task con "Intervento richiesto" (motivo e file da consultare) |
+| `relay run` | Ciclo locale: sceglie i task eseguibili, li esegue con Pi, fa merge e gate; ruota i log dei tentativi precedenti in `.old` |
+| `relay review` | Passaggio cloud: lavoro con OpenCode e review dei diff (`--only cloud\|review`); ruota i log dei tentativi precedenti in `.old`; alla fine elenca i task con "Intervento richiesto" (motivo e file da consultare) |
 | `relay close <slug>` | Chiusura della feature: gate finali, review finale, report DOD, `--approve`, `--finish` |
 | `relay close-prd <slug>` | Chiude un PRD quando tutte le sue feature sono chiuse |
 | `relay stats` | Metriche degli eventi in `.relay/stats/runs.jsonl`, baseline e allarmi |

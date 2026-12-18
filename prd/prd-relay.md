@@ -855,6 +855,8 @@ Verifica: in un repository di prova con `pnpm-lock.yaml` e script `test` e `lint
 
 **REQ-RES-006.** Prima di resettare il comando deve leggere da `LOG.md` l'ultimo evento che ha causato il blocco (`escalated`, `needs_human`, `quota_interruption`, `changes`) e deve stampare: il motivo del blocco, i campi ripristinati (`needs_human`, `attempts`, `review_rounds`, `lease`, stato) e il prossimo comando da eseguire (`relay run` se l'esecutore è `local`, `relay review` se è `cloud`).
 
+**REQ-RES-007.** All'avvio il comando deve ruotare i log dei tentativi del task nella cartella `logs/<id>/`: `attempt-N.gates.log` e `attempt-N.cloud.log` diventano `attempt-N.gates.log.old` e `attempt-N.cloud.log.old`. I nuovi tentativi ripartono da 1 senza accodarsi ai fallimenti precedenti e gli altri file della cartella restano invariati.
+
 ### 10.9 `relay map`
 
 **REQ-MAP-001.** `relay map [--budget N] [--provider id] [--source cartella]` deve costruire `.relay/codemap/` con `index.md`, `modules/*.md` e `graph.json`. La cartella `--source` indica dove leggere il codice. Il valore predefinito è la cartella principale.
@@ -1175,6 +1177,8 @@ I valori `contextWindow` e `maxTokens` vengono da `local.contextWindow` e `local
 
 Verifica (con un Pi finto che modifica i file in modo controllato e un server finto): un test per ogni scenario: percorso felice con 3 task e una dipendenza; successo al secondo tentativo; escalation dopo 3 fallimenti; conflitto di merge; gate di integrazione rosso; backlog pieno; server non disponibile; interruzione.
 
+**REQ-RUN-048.** All'avvio di un ciclo per un task, relay deve ruotare i log dei tentativi precedenti nella cartella `logs/<id>/`: `attempt-N.gates.log` e `attempt-N.cloud.log` diventano `attempt-N.gates.log.old` e `attempt-N.cloud.log.old`, così i numeri di tentativo ripartono da 1 senza accodarsi ai file del ciclo precedente. Gli altri file della cartella restano invariati.
+
 ### 10.12 `relay review`
 
 **REQ-REV-001.** `relay review [--only cloud|review] [--feature <slug>] [--max-tasks N] [--model <modello>] [--dry-run] [--mode interactive]` deve eseguire il passaggio cloud in due fasi: lavoro cloud e review. Con `--only` il comando esegue una sola fase.
@@ -1251,6 +1255,8 @@ Verifica: usa un OpenCode finto che produce testi controllati. Scrivi un test pe
 8. Batch diviso per il limite di token.
 
 **REQ-REV-034.** Quando il verdetto crea fix task, relay deve inviare la notifica `review_changes` con un messaggio che indica il riferimento del task, il numero di problemi bloccanti e il numero di fix task creati, e con il comando `relay review`. La chiave della notifica deve cambiare a ogni giro di review, così la deduplica (REQ-NTF-006) non sopprime il giro successivo. Il numero dei fix task creati deve comparire anche nel riepilogo finale del comando.
+
+**REQ-REV-035.** All'avvio del passaggio cloud per un task, relay deve prima comporre il contesto del primo tentativo con i log del ciclo precedente (REQ-REV-011.2) e poi ruotare `attempt-N.gates.log` e `attempt-N.cloud.log` in `.old`, così i numeri di tentativo ripartono da 1 senza accodarsi ai file vecchi.
 
 ### 10.13 `relay close <slug>`
 
@@ -1533,6 +1539,8 @@ I campi non disponibili hanno valore nullo. I token di OpenCode possono mancare.
 **REQ-GIT-030.** Merge di un task. Nel worktree di integrazione relay deve registrare `git rev-parse HEAD` come commit precedente, poi eseguire `git merge --no-ff --no-edit -m "merge task <riferimento>" <branch del task>`. Con un conflitto relay deve eseguire `git merge --abort`.
 
 **REQ-GIT-031.** Ripristino dopo un gate di integrazione rosso: `git reset --hard <commit precedente>` nel worktree di integrazione.
+
+**REQ-GIT-032.** Se il merge non crea nessun commit (il branch del task è già integrato e HEAD non cambia), relay non deve registrare alcun commit di merge: l'evento `merge` ha `commit` nullo e la riga di `LOG.md` non contiene un hash.
 
 **REQ-GIT-040.** Commit di un task: `git add -A` e `git commit -m "task <riferimento>: <titolo>"`. Commit di lavoro interrotto: `git add -A` e `git commit -m "WIP task <riferimento>"`.
 

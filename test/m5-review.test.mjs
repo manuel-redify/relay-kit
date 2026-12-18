@@ -62,6 +62,7 @@ if (!isReviewer) {
   let prompt = '';
   try { prompt = fs.readFileSync(path.join(cwd, '.relay-task', 'prompt.md'), 'utf8'); } catch {}
   record.hasResume = prompt.indexOf('# Ripresa') >= 0;
+  record.hasPreFix = prompt.indexOf('PRE-FIX') >= 0;
 }
 if (process.env.FAKE_OC_LOG) fs.appendFileSync(process.env.FAKE_OC_LOG, JSON.stringify(record) + '\\n');
 if (!isReviewer) {
@@ -486,6 +487,66 @@ test('S-12 REQ-REV-020 REQ-REV-026 REQ-REV-011 REQ-REV-023 REQ-REV-024 REQ-REV-0
     assert.match(log, /\| cart\/001 \| running \|/, 'REQ-REV-011: task avviato dal passaggio cloud');
     const gates = await fs.readFile(path.join(root, '.relay', 'features', 'cart', 'logs', '001', 'attempt-1.gates.log'), 'utf8');
     assert.ok(gates.length > 0, 'REQ-REV-011: esito dei gate nel log del tentativo');
+  } finally {
+    clearOc();
+  }
+});
+
+// REQ-RES-007: due tentativi falliti pre-fix, poi resume. I numeri di tentativo
+// ripartono da 1: senza la rotazione il reviewer leggerebbe il fallimento vecchio.
+test('REQ-RES-007/REQ-REV-011: dopo il resume il prompt del reviewer non contiene i log pre-fix', async () => {
+  const { root, wtRoot } = await project('reslog');
+  await fakeOpencode(root);
+  ocEnv(root, 'approve');
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Aggiungi totale', executor: 'cloud', files: ['ok.txt'] }]);
+    const taskFile = path.join(root, '.relay', 'features', 'cart', 'tasks', '001.md');
+    await replaceField(taskFile, 'status', 'escalate');
+    await replaceField(taskFile, 'needs_human', true);
+    await write(root, '.relay/features/cart/logs/001/attempt-1.gates.log', 'PRE-FIX gate rosso al tentativo 1');
+    await write(root, '.relay/features/cart/logs/001/attempt-2.gates.log', 'PRE-FIX gate rosso al tentativo 2');
+    const box = capture();
+    try { await main(['resume', 'cart/001', '--root', root]); } finally { box.restore(); }
+    const logDir = path.join(root, '.relay', 'features', 'cart', 'logs', '001');
+    const rotated = await fs.readdir(logDir);
+    assert.ok(rotated.includes('attempt-1.gates.log.old') && rotated.includes('attempt-2.gates.log.old'),
+      'REQ-RES-007: log pre-fix ruotati in .old');
+
+    const config = fakeConfig(root);
+    const cloud = await jsonReview(root, config, { only: 'cloud' });
+    assert.equal(cloud.result.cloud, 1, 'task eseguito in cloud dopo il resume');
+    const review = await jsonReview(root, config, { only: 'review' });
+    assert.equal(review.result.reviewed, 1, 'task revisionato');
+
+    const prompt = await fs.readFile(path.join(wtRoot, 'cart', '_feature', '.relay-task', 'review.md'), 'utf8');
+    assert.match(prompt, /### Esito dei gate/, 'REQ-REV-011: esito dei gate nel contesto');
+    assert.ok(!prompt.includes('PRE-FIX'), 'REQ-RES-007: il reviewer non legge il fallimento pre-fix');
+  } finally {
+    clearOc();
+  }
+});
+
+// REQ-REV-035: il contesto del primo tentativo legge i log del ciclo precedente,
+// poi quei log vengono ruotati in .old prima che i numeri ripartano da 1.
+test('REQ-REV-035: il passaggio cloud ruota i log del ciclo precedente', async () => {
+  const { root } = await project('cloud035');
+  await fakeOpencode(root);
+  ocEnv(root, 'approve');
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Aggiungi totale', executor: 'cloud', files: ['ok.txt'] }]);
+    await write(root, '.relay/features/cart/logs/001/attempt-3.gates.log', 'PRE-FIX gate rosso al tentativo 3');
+    const config = fakeConfig(root);
+    const cloud = await jsonReview(root, config, { only: 'cloud' });
+    assert.equal(cloud.result.cloud, 1, 'task eseguito in cloud');
+    const entries = await ocLog(root);
+    const developer = entries.find((entry) => entry.mode === 'developer');
+    assert.equal(developer?.hasPreFix, true, 'REQ-REV-035: contesto composto con i log del ciclo precedente');
+    const logDir = path.join(root, '.relay', 'features', 'cart', 'logs', '001');
+    const names = (await fs.readdir(logDir)).sort();
+    assert.ok(names.includes('attempt-3.gates.log.old'), 'REQ-REV-035: log del ciclo precedente ruotato');
+    assert.ok(!names.includes('attempt-3.gates.log'), 'REQ-REV-035: nessun log vecchio leggibile');
+    const fresh = await fs.readFile(path.join(logDir, 'attempt-1.gates.log'), 'utf8');
+    assert.ok(fresh.length > 0 && !fresh.includes('PRE-FIX'), 'REQ-REV-035: log del ciclo corrente senza contenuto vecchio');
   } finally {
     clearOc();
   }

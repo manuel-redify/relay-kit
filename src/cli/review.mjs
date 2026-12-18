@@ -13,7 +13,7 @@ import { composePrompt, externalMessage } from '../core/prompt.mjs';
 import { executable, orderTasks } from '../core/calculations.mjs';
 import * as git from '../integrations/git.mjs';
 import { verifyOpenCode, runOpenCode, quotaHit, modelPool, assertModelReference } from '../integrations/opencode.mjs';
-import { taskGates, appendGateLog } from '../integrations/gates.mjs';
+import { taskGates, appendGateLog, rotateAttemptLogs } from '../integrations/gates.mjs';
 import { takeLease, recoverLeases } from '../runner/lease.mjs';
 import { ensureFeatureState, mergeSequence, installInterrupt, notifyRun } from '../runner/run.mjs';
 import { buildBatches } from '../review/batch.mjs';
@@ -261,6 +261,9 @@ async function executeCloudTask(ctx) {
     await withLock(root, 'state', () => replaceField(taskFile, 'branch', wt.branch));
 
     let context = await cloudContext(root, config, logDir);
+    // REQ-REV-035: il contesto legge i log del ciclo precedente, poi i numeri di
+    // tentativo ripartono da 1 senza accodarsi ai file vecchi.
+    await rotateAttemptLogs(logDir);
     const attemptCtx = { root, config, task, feature, ref, taskFile, logDir, wt, state, summary, opts };
     const maxAttempts = (config.maxCloudRetries ?? 1) + 1;
     let attempt = 0;

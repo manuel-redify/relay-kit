@@ -468,3 +468,32 @@ test('REQ-RES-006: resume stampa motivo del blocco, reset e prossimo passo', asy
   assert.equal(value.next, 'relay run');
   assert.deepEqual(value.reset, { needs_human: false, attempts: 0, review_rounds: 0, lease: null });
 });
+
+test('REQ-RES-007: resume ruota i log dei tentativi in .old', async () => {
+  const root = await tempDir('res7');
+  await featureFixture(root, 'cart', { tasks: [{ id: 1, overrides: { needs_human: 'true' } }] });
+  const logDir = path.join(root, '.relay', 'features', 'cart', 'logs', '001');
+  await write(root, '.relay/features/cart/logs/001/attempt-1.gates.log', 'gate rosso pre-fix 1');
+  await write(root, '.relay/features/cart/logs/001/attempt-2.gates.log', 'gate rosso pre-fix 2');
+  await write(root, '.relay/features/cart/logs/001/attempt-1.cloud.log', 'output cloud pre-fix');
+  await write(root, '.relay/features/cart/logs/001/attempt-2.pi.jsonl', '{"turn_end":true}');
+  await write(root, '.relay/features/cart/logs/001/resume.md', 'nota di ripresa');
+  const result = await relayBin(['resume', 'cart/001', '--root', root]);
+  assert.equal(result.code, 0, 'REQ-RES-007: resume completato');
+  const names = (await fs.readdir(logDir)).sort();
+  assert.deepEqual(names, [
+    'attempt-1.cloud.log.old',
+    'attempt-1.gates.log.old',
+    'attempt-2.gates.log.old',
+    'attempt-2.pi.jsonl',
+    'resume.md',
+  ], 'REQ-RES-007: solo i log di gate e cloud ruotati, gli altri file restano');
+  assert.equal(await fs.readFile(path.join(logDir, 'attempt-1.gates.log.old'), 'utf8'),
+    'gate rosso pre-fix 1', 'REQ-RES-007: contenuto storico conservato');
+  assert.ok(names.every((name) => !/^attempt-\d+\.(gates|cloud)\.log$/.test(name)),
+    'REQ-RES-007: nessun log pre-fix leggibile da lastGatesLog e lastGatesFile');
+  // Un secondo resume non deve rinomina due volte.
+  const again = await relayBin(['resume', 'cart/001', '--force', '--root', root]);
+  assert.equal(again.code, 0, 'REQ-RES-007: secondo resume completato');
+  assert.deepEqual((await fs.readdir(logDir)).sort(), names, 'REQ-RES-007: nessun .old.old');
+});
