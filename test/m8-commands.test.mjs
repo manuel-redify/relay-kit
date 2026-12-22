@@ -497,3 +497,152 @@ test('REQ-RES-007: resume ruota i log dei tentativi in .old', async () => {
   assert.equal(again.code, 0, 'REQ-RES-007: secondo resume completato');
   assert.deepEqual((await fs.readdir(logDir)).sort(), names, 'REQ-RES-007: nessun .old.old');
 });
+
+// --- UX della CLI (REQ-UX) ---
+
+test('REQ-UX-010: relay senza sottocomando delega a status o mostra la guida', async () => {
+  const root = await tempDir('ux10a');
+  await masterFixture(root, { status: 'approved' });
+  await featureFixture(root, 'cart');
+  const ready = await relayBin([], root);
+  assert.equal(ready.code, 0, 'REQ-UX-010: codice 0 in una cartella inizializzata');
+  assert.match(ready.stdout, /PRD demo: 0\/1 feature chiuse/, 'REQ-UX-010: esegue relay status');
+
+  const empty = await tempDir('ux10b');
+  const nested = path.join(empty, 'a', 'b');
+  await fs.mkdir(nested, { recursive: true });
+  const guide = await relayBin([], nested);
+  assert.equal(guide.code, 0, 'REQ-UX-010: codice 0 in una cartella vuota');
+  assert.equal(guide.stderr, '', 'REQ-UX-010: nessun errore di root su stderr');
+  const lines = guide.stdout.trim().split(/\r?\n/);
+  assert.ok(lines.length >= 3 && lines.length <= 5, `REQ-UX-010: guida di 3-5 righe (${lines.length})`);
+  assert.match(guide.stdout, /Inizia con: relay init/, 'REQ-UX-010: invito a relay init');
+  assert.match(guide.stdout, /relay --help/, 'REQ-UX-010: riferimento a relay --help');
+});
+
+test('REQ-UX-020: il cruscotto di status mostra intestazione, breadcrumb, barre, tabella e footer', async () => {
+  const root = await tempDir('ux20');
+  await write(root, 'package.json', `${JSON.stringify({ name: 'progetto-ux' }, null, 2)}\n`);
+  await masterFixture(root, { status: 'approved' });
+  await featureFixture(root, 'cart', { tasks: [{ id: 1, overrides: { status: 'merged' } }, { id: 2 }] });
+  const result = await runMain(['status', '--root', root]);
+  assert.equal(result.error, null, 'REQ-UX-020: status completato');
+  const out = result.out;
+  assert.ok(out.some((line) => line.includes('progetto-ux') && line.includes('PRD demo: 0/1 feature chiuse')),
+    'REQ-UX-020: intestazione con nome progetto e PRD attivo');
+  assert.ok(out.some((line) => /\[Piano\].*\[Run\].*\[Review\].*\[Close\]/.test(line)),
+    'REQ-UX-020: breadcrumb a 4 tappe');
+  assert.ok(out.some((line) => /^Task\s+[#.]{12}\s/.test(line)), 'REQ-UX-020: barra task da 12 caratteri');
+  assert.ok(out.some((line) => /^Backlog\s+[#.]{12}\s/.test(line)), 'REQ-UX-020: barra backlog da 12 caratteri');
+  assert.ok(out.some((line) => line.startsWith('Feature (stato')), 'REQ-UX-020: tabella delle feature');
+  assert.ok(out.some((line) => /^cart: in_esecuzione/.test(line)), 'REQ-UX-020: riga della feature');
+  assert.ok(out.some((line) => /Prossimo passo -> relay /.test(line)), 'REQ-UX-020: footer con il comando');
+});
+
+test('REQ-UX-020: il cruscotto gestisce feature assenti ed errori di validazione', async () => {
+  // Nessuna feature attiva: nessun blocco, ma header, tabella e footer restano.
+  const empty = await tempDir('ux20b');
+  await masterFixture(empty, { status: 'draft' });
+  const withoutFeatures = await runMain(['status', '--root', empty]);
+  assert.equal(withoutFeatures.error, null, 'REQ-UX-020: status senza feature completato');
+  assert.ok(withoutFeatures.out.some((line) => line.includes('PRD demo: 0/1 feature chiuse')), 'REQ-UX-020: intestazione presente');
+  assert.ok(!withoutFeatures.out.some((line) => line.startsWith('Feature attiva')), 'REQ-UX-020: nessun blocco senza feature attiva');
+  assert.ok(withoutFeatures.out.some((line) => /Prossimo passo -> relay /.test(line)), 'REQ-UX-020: footer presente');
+
+  // Errori di validazione: conteggio in evidenza nel riepilogo.
+  const broken = await tempDir('ux20c');
+  await featureFixture(broken, 'cart');
+  await write(broken, '.relay/features/cart/tasks/002-task.md', taskMd('cart', 1));
+  const withErrors = await runMain(['status', '--root', broken]);
+  assert.equal(withErrors.error, null, 'REQ-UX-020: status con errori completato');
+  assert.ok(withErrors.out.some((line) => /^Validazione: [1-9]\d* errori/.test(line)),
+    'REQ-UX-020: conteggio degli errori di validazione');
+  assert.ok(withErrors.out.some((line) => /Prossimo passo -> relay validate/.test(line)),
+    'REQ-UX-020: footer verso la validazione');
+});
+
+test('REQ-UX-022: il cruscotto resta sotto 1 secondo con 200 task e senza processi', async () => {
+  const root = await tempDir('ux22');
+  await write(root, '.relay/config.json', `${JSON.stringify(DEFAULTS, null, 2)}\n`);
+  await masterFixture(root, { status: 'approved' });
+  await featureFixture(root, 'demo');
+  for (let id = 2; id <= 200; id += 1) {
+    await write(root, `.relay/features/demo/tasks/${String(id).padStart(3, '0')}-task.md`, taskMd('demo', id));
+  }
+  const started = Date.now();
+  const result = await runMain(['status', '--root', root]);
+  const elapsed = Date.now() - started;
+  assert.equal(result.error, null, 'REQ-UX-022: status completato');
+  assert.ok(elapsed < 1000, `REQ-UX-022: ${elapsed} ms per 200 task`);
+  const source = readFileSync(path.join(repoRoot, 'src', 'cli', 'router.mjs'), 'utf8');
+  const start = source.indexOf('async function renderDashboard');
+  const end = source.indexOf('export async function main');
+  assert.ok(start >= 0 && end > start, 'REQ-UX-022: cruscotto delimitato');
+  assert.doesNotMatch(source.slice(start, end), /spawn|execFile|execSync|child_process|opencode/,
+    'REQ-UX-022: nessun processo esterno nel rendering');
+});
+
+test('REQ-UX-032: validate, status, approve e resume stampano il footer', async () => {
+  const valid = await tempDir('ux32a');
+  await featureFixture(valid, 'cart');
+  const validated = await runMain(['validate', '--root', valid]);
+  assert.equal(validated.error, null, 'REQ-UX-032: validate completato');
+  assert.ok(validated.out.some((line) => /Prossimo passo -> relay /.test(line)), 'REQ-UX-032: footer su validate');
+
+  const json = await runMain(['status', '--json', '--root', valid]);
+  assert.equal(json.error, null);
+  assert.doesNotMatch(json.out.join('\n'), /Prossimo passo/, 'REQ-UX-032: nessun footer con --json');
+
+  const approving = await tempDir('ux32b');
+  await featureFixture(approving, 'cart', { planStatus: 'draft' });
+  const approved = await runMain(['approve', 'cart', '--root', approving]);
+  assert.equal(approved.error, null, 'REQ-UX-032: approve completato');
+  assert.ok(approved.out.some((line) => /Prossimo passo -> relay /.test(line)), 'REQ-UX-032: footer su approve');
+
+  const resuming = await tempDir('ux32c');
+  await featureFixture(resuming, 'cart', { tasks: [{ id: 1, overrides: { needs_human: 'true' } }] });
+  const resumed = await runMain(['resume', 'cart/001', '--root', resuming]);
+  assert.equal(resumed.error, null, 'REQ-UX-032: resume completato');
+  assert.ok(resumed.out.some((line) => /Prossimo passo -> relay /.test(line)), 'REQ-UX-032: footer su resume');
+});
+
+test('REQ-UX-032: run, review, close e close-prd richiamano il footer senza --json né --dry-run', () => {
+  const source = readFileSync(path.join(repoRoot, 'src', 'cli', 'router.mjs'), 'utf8');
+  for (const command of ['run', 'review', 'close', 'close-prd']) {
+    const start = source.indexOf(`if(cmd==='${command}')`);
+    assert.ok(start >= 0, `REQ-UX-032: ramo ${command} presente`);
+    const end = source.indexOf('return;', start);
+    assert.ok(end > start, `REQ-UX-032: ramo ${command} terminato`);
+    assert.match(source.slice(start, end), /printFooter\(/, `REQ-UX-032: footer nel ramo ${command}`);
+  }
+  const guard = source.slice(source.indexOf('async function printFooter'), source.indexOf('async function renderDashboard'));
+  assert.match(guard, /opts\.json\|\|opts\['dry-run'\]/, 'REQ-UX-032: footer escluso con --json e --dry-run');
+});
+
+test('REQ-UX-040: aiuto raggruppato in 4 fasi e uso con relay senza argomenti', async () => {
+  const help = await relayBin(['--help']);
+  assert.equal(help.code, 0, 'REQ-UX-040: --help termina con 0');
+  assert.match(help.stdout, /relay senza argomenti esegue relay status/, 'REQ-UX-040: uso con relay senza argomenti');
+  assert.match(help.stdout, /1\. Preparazione: init, plan-prd, plan, approve, map/, 'REQ-UX-040: sezione 1');
+  assert.match(help.stdout, /2\. Esecuzione: run, review, resume/, 'REQ-UX-040: sezione 2');
+  assert.match(help.stdout, /3\. Chiusura: close, close-prd/, 'REQ-UX-040: sezione 3');
+  assert.match(help.stdout, /4\. Ispezione: status, next, validate, stats, schema/, 'REQ-UX-040: sezione 4');
+  const short = await relayBin(['-h']);
+  assert.equal(short.code, 0, 'REQ-UX-040: -h termina con 0');
+  assert.match(short.stdout, /1\. Preparazione/, 'REQ-UX-040: -h mostra le sezioni');
+});
+
+test('REQ-UX-041: suggerimento di Levenshtein su stderr con codice 2', async () => {
+  const review = await relayBin(['revie']);
+  assert.equal(review.code, 2, 'REQ-UX-041: codice 2 per revie');
+  assert.match(review.stderr, /Comando sconosciuto "revie"\. Forse intendevi: relay review\?/, 'REQ-UX-041: suggerimento review');
+  assert.equal(review.stdout.trim(), '', 'REQ-UX-041: nulla sullo standard output');
+
+  const status = await relayBin(['staus']);
+  assert.equal(status.code, 2, 'REQ-UX-041: codice 2 per staus');
+  assert.match(status.stderr, /Comando sconosciuto "staus"\. Forse intendevi: relay status\?/, 'REQ-UX-041: suggerimento status');
+
+  const far = await relayBin(['comando-inesistente']);
+  assert.equal(far.code, 2, 'REQ-UX-041: codice 2 senza suggerimento');
+  assert.doesNotMatch(far.stderr, /Forse intendevi/, 'REQ-UX-041: nessun suggerimento oltre la distanza 2');
+});

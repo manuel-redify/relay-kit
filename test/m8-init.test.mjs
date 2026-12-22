@@ -225,6 +225,17 @@ test('REQ-INIT-009: stampa ciò che ha creato, i gate e il comando successivo', 
   assert.ok(Array.isArray(value.created) && value.next, 'REQ-INIT-009: stesse informazioni in JSON');
 });
 
+test('REQ-UX-032: init chiude con il footer del comando successivo', async () => {
+  const root = await gitRepo('ux32init');
+  await write(root, 'package.json', JSON.stringify({ name: 'prova', scripts: { test: 'vitest run' } }, null, 2));
+  const result = await runMain(['init', '--root', root]);
+  assert.equal(result.error, null, 'REQ-UX-032: init completato');
+  const lines = result.out.join('\n').trim().split(/\r?\n/);
+  assert.match(lines[lines.length - 1], /^Prossimo passo: relay plan-prd <file>$/, 'REQ-UX-032: footer in fondo con il comando esatto');
+  const json = await runMain(['init', '--root', root, '--json']);
+  assert.doesNotMatch(json.out.join('\n'), /Prossimo passo/, 'REQ-UX-032: nessun footer con --json');
+});
+
 test('S-01 REQ-INIT-002/REQ-INIT-008/REQ-PKG-004: init in un repository nuovo e secondo init senza cambiamenti', async () => {
   const root = await gitRepo('s01');
   await write(root, 'src', '// sorgente del progetto\n');

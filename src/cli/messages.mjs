@@ -1,4 +1,12 @@
-export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run|review|close|close-prd|stats> [argomenti] [opzioni]';
+// REQ-UX-040: la riga Uso indica che relay senza argomenti esegue relay status.
+export const usage='Uso: relay <init|validate|status|approve|next|schema|resume|map|plan-prd|plan|run|review|close|close-prd|stats> [argomenti] [opzioni] — relay senza argomenti esegue relay status';
+export const helpSections=[
+  '1. Preparazione: init, plan-prd, plan, approve, map',
+  '2. Esecuzione: run, review, resume',
+  '3. Chiusura: close, close-prd',
+  '4. Ispezione: status, next, validate, stats, schema',
+].join('\n');
+export const helpText=`${usage}\n\n${helpSections}`;
 export const errorText=(message)=>`Errore: ${message}`;
 export const mapUsage='Uso: relay map [--budget N] [--provider id] [--source cartella]\n     relay map show <parola>... [--budget N]\n     relay map impact <file>... [--depth N]';
 export const unknownProvider=(id,ids)=>`Provider sconosciuto: ${id}. Provider disponibili: ${ids.join(', ')}.`;
@@ -149,6 +157,8 @@ export const roleMissing=(role)=>`File di ruolo non trovato: roles/${role}.md`;
 export const initNotGit='La cartella non è un repository git con almeno un commit.';
 export const plannerStartFailed=(message)=>`Avvio del planner non riuscito: ${message}`;
 export const unknownCommand='Comando sconosciuto.';
+// REQ-UX-041: suggerimento Levenshtein su stderr prima dell'uscita con codice 2.
+export const unknownCommandSuggest=(input,suggestion)=>`Comando sconosciuto "${input}". Forse intendevi: relay ${suggestion}?`;
 export const invalidPackageJson=(root,message)=>`package.json non valido in ${root}: ${message}`;
 export const gitCommitFailed=(output)=>`Commit non riuscito: ${output}`;
 export const gitBranchFailed=(output)=>`Branch della feature non creato: ${output}`;
@@ -314,6 +324,24 @@ export const statusCounts=(counts)=>Object.entries(counts).map(([state,count])=>
 export const statusValidation=(errors,warnings)=>`Validazione: ${errors} errori, ${warnings} avvisi`;
 export const statusActions='Azioni richieste:';
 export const statusAction=(action)=>`- ${action.text}${action.command?` — ${action.command}`:''}`;
+
+// --- UX: cruscotto di status (REQ-UX-020/021) ---
+export const statusActiveFeature=(slug)=>`Feature attiva: ${slug}`;
+export const statusStages=['Piano','Run','Review','Close'];
+export const statusTaskLabel='Task';
+export const statusBacklogLabel='Backlog';
+export const statusProgress=(value)=>`${value.merged} merged, ${value.todo} todo, ${value.blocked} bloccati`;
+export const statusBacklogCounts=(value)=>`${value.escalate} escalate, ${value.needsHuman} needs_human`;
+export const statusFeaturesHeader='Feature (stato, avanzamento, dipendenze):';
+
+// --- UX: guida iniziale e footer (REQ-UX-010/031/032) ---
+export const quickStart=[
+  'Nessun progetto relay in questa cartella.',
+  'Inizia con: relay init',
+  'Poi: relay plan-prd <file>',
+  'Guida completa: relay --help',
+].join('\n');
+export const nextStepLabel='Prossimo passo';
 
 // --- M8: next (REQ-NXT-002/003) ---
 export const nextNothing=(reason)=>`Nessun task eseguibile: ${reason}`;

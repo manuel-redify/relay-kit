@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createReporter, createUi, progressBar, renderNextStep, supportsUtf8 } from '../src/core/ui.mjs';
+import { barTone, createReporter, createUi, progressBar, renderNextStep, supportsUtf8 } from '../src/core/ui.mjs';
 
 function stream(isTTY = true) {
   const chunks = [];
@@ -54,4 +54,22 @@ test('REQ-UX-030/REQ-UX-031: renderNextStep mostra priorita e una sola azione se
   assert.match(text, /^---\nProssimo passo \u2192 relay run/m);
   assert.match(text, /Seconda \u2192 relay review/);
   assert.doesNotMatch(text, /Terza/);
+});
+
+test('REQ-UX-021: la barra del backlog usa la scala verde, giallo e rosso', () => {
+  assert.equal(barTone(0.25), 'green', 'REQ-UX-021: sotto 0.6 verde');
+  assert.equal(barTone(0.6), 'yellow', 'REQ-UX-021: da 0.6 giallo');
+  assert.equal(barTone(0.75), 'yellow', 'REQ-UX-021: sotto 0.85 giallo');
+  assert.equal(barTone(0.85), 'red', 'REQ-UX-021: da 0.85 rosso');
+  assert.equal(barTone(1), 'red', 'REQ-UX-021: barra piena rossa');
+
+  const colored = createUi({ stream: stream(true), env: {} });
+  assert.match(progressBar(2, 8, { ui: colored, tone: barTone(0.25) }), /\u001b\[32m/, 'REQ-UX-021: verde ANSI');
+  assert.match(progressBar(6, 8, { ui: colored, tone: barTone(0.75) }), /\u001b\[33m/, 'REQ-UX-021: giallo ANSI');
+  assert.match(progressBar(8, 8, { ui: colored, tone: barTone(1) }), /\u001b\[31m/, 'REQ-UX-021: rosso ANSI');
+
+  const plain = createUi({ stream: stream(false), env: {} });
+  assert.doesNotMatch(progressBar(8, 8, { ui: plain, tone: barTone(1) }), /\u001b/, 'REQ-UX-021: nessun ANSI senza TTY');
+  const noColor = createUi({ stream: stream(true), noColor: true, env: {} });
+  assert.doesNotMatch(progressBar(8, 8, { ui: noColor, tone: barTone(1) }), /\u001b/, 'REQ-UX-021: nessun ANSI con --no-color');
 });

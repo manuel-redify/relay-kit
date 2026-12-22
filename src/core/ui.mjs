@@ -44,20 +44,53 @@ export function createUi({ stream = process.stdout, noColor = false, json = fals
   };
 }
 
-export function progressBar(completed, total, { width = 12, ui = createUi() } = {}) {
+export function progressBar(completed, total, { width = 12, ui = createUi(), tone } = {}) {
   const safeTotal = Math.max(0, Number(total) || 0);
   const ratio = safeTotal === 0 ? 0 : Math.min(1, Math.max(0, Number(completed) / safeTotal));
-  const filled = Math.round(ratio * width);
-  return `${ui.symbol('filled').repeat(filled)}${ui.symbol('empty').repeat(width - filled)}`;
+  const filledCount = Math.round(ratio * width);
+  const filled = ui.symbol('filled').repeat(filledCount);
+  const empty = ui.symbol('empty').repeat(width - filledCount);
+  const head = tone && ui.color ? ui.paint(filled, tone) : filled;
+  return `${head}${empty}`;
 }
 
-export function renderNextStep(actions = [], { ui = createUi(), separator = '', nextStep = '' } = {}) {
+// REQ-UX-021: scala della barra del backlog cloud.
+export function barTone(ratio) {
+  const value = Number(ratio);
+  if (value >= 0.85) return 'red';
+  if (value >= 0.6) return 'yellow';
+  return 'green';
+}
+
+// REQ-UX-020: breadcrumb a 4 tappe con completata, corrente e future.
+export function breadcrumb(stages = [], { ui = createUi() } = {}) {
+  const arrow = ui.symbol('arrow');
+  return stages.map(({ label, state }) => {
+    const text = ui.paint(`[${label}]`, state === 'current' ? 'cyan' : state === 'done' ? 'green' : 'gray');
+    if (state === 'done') return `${ui.symbol('success')} ${text}`;
+    if (state === 'current') return `${ui.symbol('current')} ${text}`;
+    return text;
+  }).join(` ${arrow} `);
+}
+
+// REQ-UX-020: etichetta allineata delle barre del cruscotto.
+export function padded(text, width) {
+  const value = String(text ?? '');
+  return value + ' '.repeat(Math.max(0, Number(width) - value.length));
+}
+
+export function renderNextStep(actions = [], { ui = createUi(), separator = '---', nextStep = '' } = {}) {
   const useful = actions.filter((action) => action?.command);
   if (!useful.length) return '';
   const [primary, secondary] = useful;
   const lines = [separator, `${nextStep} ${ui.symbol('arrow')} ${primary.command}`].filter(Boolean);
   if (secondary) lines.push(`${ui.symbol('bullet')} ${secondary.text}${secondary.command ? ` ${ui.symbol('arrow')} ${secondary.command}` : ''}`);
   return lines.join('\n');
+}
+
+// REQ-UX-032: footer con il comando successivo su stdout, con il colore del terminale.
+export function nextStepFooter(actions = [], { noColor = false, env = process.env, nextStep = '' } = {}) {
+  return renderNextStep(actions, { ui: createUi({ stream: process.stdout, noColor, env }), nextStep });
 }
 
 export function createReporter({ stream = process.stderr, noColor = false, json = false, env = process.env, unicode, now = Date.now } = {}) {
