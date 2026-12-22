@@ -20,6 +20,7 @@ import { runPi } from '../integrations/pi.mjs';
 import { runGate, taskGates, integrationGate, appendGateLog, rotateAttemptLogs } from '../integrations/gates.mjs';
 import { takeLease, recoverLeases } from './lease.mjs';
 import { interactiveEnabled } from '../cli/interactive.mjs';
+import { createReporter } from '../core/ui.mjs';
 import { applyFixImpact } from '../review/fix.mjs';
 import { mapCommand } from '../cli/map.mjs';
 import { evaluateAlarms } from '../stats/stats.mjs';
@@ -36,9 +37,11 @@ export async function notifyRun(root, config, event, data = {}) {
 }
 
 // REQ-RUN-044: Ctrl+C ferma Pi e riporta il task indietro.
-export function installInterrupt(holder) {
+// REQ-UX-053: l'interruzione ferma il timer e chiude la riga di avanzamento.
+export function installInterrupt(holder, reporter) {
   const handler = () => {
     holder.interrupted = true;
+    reporter?.finish();
     if (holder.child) killTree(holder.child);
   };
   process.on('SIGINT', handler);
@@ -155,7 +158,7 @@ async function collectDiscoveries({ root, feature, ref, taskFile, wt }) {
 
 // REQ-RUN-031: un tentativo = prompt, Pi, eventi, scoperte, gate e evento `attempt`.
 async function runAttempt(ctx) {
-  const { root, config, task, feature, ref, taskFile, logDir, attempt, context, wt, state, modelId } = ctx;
+  const { root, config, task, feature, ref, taskFile, logDir, attempt, context, wt, state, modelId, reporter } = ctx;
   const composed = await composePrompt(root, 'developer',
     { TASK_REF: ref, TASK_TITLE: task.title, WORKTREE: wt.dir },
     { limits: config.limits, contract: await fs.readFile(taskFile, 'utf8'), context });
@@ -166,6 +169,8 @@ async function runAttempt(ctx) {
   const message = externalMessage('Esegui il task descritto nelle istruzioni di sistema');
   // REQ-RUN-047: in modalità interactive l'inizio del tentativo è evidente.
   if (interactiveEnabled()) console.log(M.attemptHeader(ref, attempt, 'locale'));
+  // REQ-UX-050: la fase corrente resta visibile su stderr per tutta l'esecuzione.
+  reporter?.start(M.phasePi);
   const pi = await runPi({
     config, cwd: wt.dir, env, promptFile, message, modelId,
     timeoutMs: (config.local.taskTimeoutSeconds ?? 1200) * 1000,
@@ -179,13 +184,15 @@ async function runAttempt(ctx) {
   // REQ-RUN-033: se l'uscita parla di connessione rifiutata, relay controlla il server.
   if (/ECONNREFUSED|ECONNRESET|fetch failed/i.test(pi.output) && !(await checkServer(config.local.server.baseUrl))) return { serverDown: true };
 
+  // REQ-UX-051: il passo Pi apre la catena sintetica del tentativo.
+  reporter?.step(M.stepPi(Math.round(pi.seconds)), !pi.timedOut && !(pi.code !== 0 && !pi.hasAssistant));
   await collectDiscoveries({ root, feature, ref, taskFile, wt });
 
   let gates = { passed: true, failedGate: null, output: '', tail: '' };
   if (pi.timedOut) {
     await appendGateLog(logDir, attempt, '## test\nIl limite di tempo del task è scaduto.');
   } else {
-    gates = await taskGates(task, config, wt.dir, (child) => { state.child = child; });
+    gates = await taskGates(task, config, wt.dir, (child) => { state.child = child; }, reporter);
     state.child = null;
     await appendGateLog(logDir, attempt, gates.output || '(nessun gate)');
     if (state.interrupted) return { interrupted: true };
@@ -238,14 +245,19 @@ export async function ensureFeatureState(root, config, feature, ref) {
 
 // REQ-RUN-040: commit, merge, gate di integrazione, stato merged e mappa.
 export async function mergeSequence(ctx) {
-  const { root, config, task, feature, ref, taskFile, logDir, attempt, wt, state, summary } = ctx;
+  const { root, config, task, feature, ref, taskFile, logDir, attempt, wt, state, summary, reporter } = ctx;
   const integrationDir = path.join(git.worktreeRoot(root, config), feature.slug, '_feature');
   return withLock(root, feature.slug, async () => {
+    // REQ-UX-050: merge e integrazione sono due fasi della riga di avanzamento.
+    reporter?.tick(M.phaseMerge);
     await git.commit(wt.dir, `task ${ref}: ${task.title}`, config);
     const merge = await git.mergeTask(integrationDir, config, { ref, branch: wt.branch });
+    reporter?.step(M.stepMerge, !merge.conflict);
     if (merge.conflict) return { cause: 'merge_conflict' };
-    const gate = await integrationGate(config, integrationDir, (child) => { state.child = child; });
+    reporter?.tick(M.phaseIntegration);
+    const gate = await integrationGate(config, integrationDir, (child) => { state.child = child; }, reporter);
     state.child = null;
+    reporter?.step(M.stepIntegration, gate.passed);
     await appendGateLog(logDir, attempt, `\n## integration\n${gate.output || '(nessun gate)'}`);
     if (state.interrupted) return { interrupted: true };
     if (!gate.passed) {
@@ -295,7 +307,7 @@ async function escalateTask(ctx, attempt, cause) {
 
 // REQ-RUN-020..043: esecuzione di un singolo task.
 async function executeTask(ctx) {
-  const { root, config, task, feature, state, summary } = ctx;
+  const { root, config, task, feature, state, summary, reporter } = ctx;
   const ref = `${feature.slug}/${padded(task.id)}`;
   const dir = featureDir(root, feature.slug);
   const taskFile = path.join(dir, 'tasks', task.file);
@@ -311,6 +323,8 @@ async function executeTask(ctx) {
     await replaceField(taskFile, 'attempts', counted);
   });
   const interrupted = async () => {
+    // REQ-UX-053: la riga live si chiude prima del messaggio di uscita.
+    reporter?.finish();
     await restore(from);
     await appendLog(path.join(dir, 'LOG.md'), ref, 'interrupted', 'Ciclo interrotto dall\'utente');
     return { interrupted: true };
@@ -349,7 +363,7 @@ async function executeTask(ctx) {
       context = gate.output.slice(-(config.limits?.gateOutputMaxChars ?? 3000));
     }
 
-    const attemptCtx = { root, config, task, feature, ref, taskFile, logDir, wt, state, summary, modelId: ctx.modelId };
+    const attemptCtx = { root, config, task, feature, ref, taskFile, logDir, wt, state, summary, modelId: ctx.modelId, reporter };
     const maxAttempts = (config.maxRetries ?? 2) + 1;
     let attempt = 0;
     // REQ-RUN-041.2/042.2: il tentativo si conta solo quando il suo esito è definitivo.
@@ -359,18 +373,24 @@ async function executeTask(ctx) {
       summary.attempts += 1;
       await withLock(root, 'state', () => replaceField(taskFile, 'attempts', attempt));
     };
+    // REQ-UX-051: ogni tentativo finisce con una riga permanente di esito.
+    const reportAttempt = (ok) => reporter?.finishAttempt({
+      ref, ok, retry: ok || attempt >= maxAttempts ? null : M.stepRetry(attempt, maxAttempts),
+    });
     while (attempt < maxAttempts) {
       if (state.interrupted) return interrupted();
       attempt += 1;
       const outcome = await runAttempt({ ...attemptCtx, attempt, context });
       if (outcome.interrupted) return interrupted();
       if (outcome.serverDown) {
+        reporter?.finish();
         await restore(from);
         await appendLog(path.join(dir, 'LOG.md'), ref, 'server_down', 'Server locale non raggiungibile');
         await notifyRun(root, config, 'server_down', { command: serverStartCommand(config) });
         return { serverDown: true };
       }
       if (!outcome.ok) {
+        reportAttempt(false);
         await commitAttempt();
         await recordAttempt({ ...attemptCtx, attempt }, outcome, outcome.failReason);
         lastCause = outcome.failReason;
@@ -381,6 +401,7 @@ async function executeTask(ctx) {
       const merged = await mergeSequence({ ...attemptCtx, attempt });
       if (merged.interrupted) return interrupted();
       if (merged.done) {
+        reportAttempt(true);
         await commitAttempt();
         await recordAttempt({ ...attemptCtx, attempt }, outcome, null);
         await recordEvent(root, 'merge', { feature: feature.slug, task: ref, commit: merged.commit, executor: 'local' });
@@ -390,6 +411,7 @@ async function executeTask(ctx) {
       lastCause = merged.cause;
       if (merged.cause === 'merge_conflict') {
         // REQ-RUN-041: merge annullato, tentativo contato, worktree ricreato dal branch aggiornato.
+        reportAttempt(false);
         await recordAttempt({ ...attemptCtx, attempt }, outcome, 'merge_conflict');
         await withLock(root, feature.slug, async () => {
           await git.removeTaskWorktree(root, config, feature.slug, padded(task.id));
@@ -400,6 +422,7 @@ async function executeTask(ctx) {
         continue;
       }
       // REQ-RUN-042: branch riportato indietro e worktree del task aggiornato.
+      reportAttempt(false);
       await recordAttempt({ ...attemptCtx, attempt }, outcome, 'integration_gate');
       context = merged.tail;
       const updated = await withLock(root, feature.slug, () => git.mergeBranch(wt.dir, config, featureBranch, `merge ${featureBranch}`));
@@ -447,9 +470,11 @@ export async function runCommand(root, config, opts = {}) {
     }
   });
 
+  // REQ-UX-050: avanzamento live su stderr, silenzioso con --json.
+  const reporter = createReporter({ stream: process.stderr, noColor: !!opts.noColor, json: !!opts.json });
   const server = await prepareServer(root, config);
   const holder = { interrupted: false, child: null };
-  const removeInterrupt = installInterrupt(holder);
+  const removeInterrupt = installInterrupt(holder, reporter);
   let exitCode = 0;
   try {
     while (true) {
@@ -477,12 +502,14 @@ export async function runCommand(root, config, opts = {}) {
       }
       if (opts.maxTasks !== undefined && summary.executed >= opts.maxTasks) { summary.reason = 'max_tasks'; break; }
       const feature = features.find((item) => item.slug === candidates[0].feature);
-      const outcome = await executeTask({ root, config, task: candidates[0], feature, state: holder, summary, modelId: server.modelId });
+      const outcome = await executeTask({ root, config, task: candidates[0], feature, state: holder, summary, modelId: server.modelId, reporter });
       summary.executed += 1;
       if (outcome.interrupted) { summary.reason = 'interrupted'; exitCode = 130; break; }
       if (outcome.serverDown) { summary.reason = 'server_down'; exitCode = 5; break; }
     }
   } finally {
+    // REQ-UX-053: timer fermato e riga chiusa prima del riepilogo.
+    reporter.finish();
     removeInterrupt();
     // REQ-RUN-004: relay ferma solo il server che ha avviato lui.
     await stopServer(server.child);

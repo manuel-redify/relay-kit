@@ -20,6 +20,7 @@ import { buildBatches } from '../review/batch.mjs';
 import { parseVerdict } from '../review/verdict.mjs';
 import { createFixTasks, promoteOrigin } from '../review/fix.mjs';
 import { interactiveEnabled } from './interactive.mjs';
+import { createReporter } from '../core/ui.mjs';
 import * as M from './messages.mjs';
 
 const padded = (id) => String(id).padStart(3, '0');
@@ -128,7 +129,7 @@ async function recordCloudAttempt(ctx, outcome, failReason) {
 
 // REQ-REV-011.2/3: prompt developer, `opencode run`, gate. Un errore di quota
 // sul modello corrente passa al modello successivo del pool (REQ-ALG-101).
-async function cloudAttempt({ root, config, task, ref, taskFile, logDir, attempt, context, wt, state, opts }) {
+async function cloudAttempt({ root, config, task, ref, taskFile, logDir, attempt, context, wt, state, opts, reporter }) {
   const composed = await composePrompt(root, 'developer',
     { TASK_REF: ref, TASK_TITLE: task.title, WORKTREE: wt.dir },
     { limits: config.limits, contract: await fs.readFile(taskFile, 'utf8'), context });
@@ -142,6 +143,8 @@ async function cloudAttempt({ root, config, task, ref, taskFile, logDir, attempt
   let lastModel = models[0] ?? null;
   // REQ-REV-032: in modalità interactive l'inizio del tentativo è evidente.
   if (interactiveEnabled()) console.log(M.attemptHeader(ref, attempt, 'cloud'));
+  // REQ-UX-050: la fase corrente resta visibile su stderr per tutta l'esecuzione.
+  reporter?.start(M.phaseCloud);
   for (let i = 0; i < models.length; i += 1) {
     lastModel = models[i];
     const run = await runOpenCode({
@@ -154,13 +157,16 @@ async function cloudAttempt({ root, config, task, ref, taskFile, logDir, attempt
     await fs.mkdir(logDir, { recursive: true });
     await fs.appendFile(path.join(logDir, `attempt-${attempt}.cloud.log`),
       `## modello ${lastModel ?? 'predefinito'}\n${run.output}\n`, 'utf8');
+    // REQ-UX-051: ogni modello provato è un passo della catena del tentativo.
+    const quota = quotaHit(run.output, run.code, config);
+    reporter?.step(M.stepCloud(Math.round(run.seconds)), !quota && !run.timedOut && run.code === 0);
     if (state.interrupted) return { interrupted: true };
-    if (quotaHit(run.output, run.code, config)) continue;
+    if (quota) continue;
     if (run.timedOut) {
       await appendGateLog(logDir, attempt, '## test\nIl limite di tempo del task è scaduto.');
       return { ok: false, failReason: 'timeout', tail: lastOutput.slice(-limit), model: lastModel, seconds: run.seconds };
     }
-    const gates = await taskGates(task, config, wt.dir, (child) => { state.child = child; });
+    const gates = await taskGates(task, config, wt.dir, (child) => { state.child = child; }, reporter);
     state.child = null;
     await appendGateLog(logDir, attempt, gates.output || '(nessun gate)');
     if (state.interrupted) return { interrupted: true };
@@ -221,7 +227,7 @@ async function cloudExhausted({ root, config, task, feature, ref, taskFile, atte
 
 // REQ-REV-011: un task cloud completo, dal lease al merge.
 async function executeCloudTask(ctx) {
-  const { root, config, task, feature, state, summary, opts } = ctx;
+  const { root, config, task, feature, state, summary, opts, reporter } = ctx;
   const ref = refOf(feature.slug, task.id);
   const dir = featureDir(root, feature.slug);
   const taskFile = path.join(dir, 'tasks', task.file);
@@ -236,6 +242,8 @@ async function executeCloudTask(ctx) {
     await replaceField(taskFile, 'attempts', counted);
   });
   const interrupted = async () => {
+    // REQ-UX-053: la riga live si chiude prima del messaggio di uscita.
+    reporter?.finish();
     await restore(from);
     await appendLog(path.join(dir, 'LOG.md'), ref, 'interrupted', 'Passaggio cloud interrotto dall\'utente');
     return { interrupted: true };
@@ -264,7 +272,7 @@ async function executeCloudTask(ctx) {
     // REQ-REV-035: il contesto legge i log del ciclo precedente, poi i numeri di
     // tentativo ripartono da 1 senza accodarsi ai file vecchi.
     await rotateAttemptLogs(logDir);
-    const attemptCtx = { root, config, task, feature, ref, taskFile, logDir, wt, state, summary, opts };
+    const attemptCtx = { root, config, task, feature, ref, taskFile, logDir, wt, state, summary, opts, reporter };
     const maxAttempts = (config.maxCloudRetries ?? 1) + 1;
     let attempt = 0;
     const commitAttempt = async () => {
@@ -273,16 +281,23 @@ async function executeCloudTask(ctx) {
       summary.attempts += 1;
       await withLock(root, 'state', () => replaceField(taskFile, 'attempts', attempt));
     };
+    // REQ-UX-051: ogni tentativo finisce con una riga permanente di esito.
+    // Con la quota finita il task resta in pausa: nessun retry da proporre.
+    const reportAttempt = (ok, willRetry = true) => reporter?.finishAttempt({
+      ref, ok, retry: ok || !willRetry || attempt >= maxAttempts ? null : M.stepRetry(attempt, maxAttempts),
+    });
     while (attempt < maxAttempts) {
       if (state.interrupted) return interrupted();
       attempt += 1;
       const outcome = await cloudAttempt({ ...attemptCtx, attempt, context });
       if (outcome.interrupted) return interrupted();
       if (outcome.quota) {
+        reportAttempt(false, false);
         await handleQuota({ ...attemptCtx, model: outcome.model, output: outcome.output });
         return { quota: true };
       }
       if (!outcome.ok) {
+        reportAttempt(false);
         await commitAttempt();
         await recordCloudAttempt({ ...attemptCtx, attempt }, outcome, outcome.failReason);
         lastCause = outcome.failReason;
@@ -292,6 +307,7 @@ async function executeCloudTask(ctx) {
       const merged = await mergeSequence({ ...attemptCtx, attempt });
       if (merged.interrupted) return interrupted();
       if (merged.done) {
+        reportAttempt(true);
         await commitAttempt();
         await recordCloudAttempt({ ...attemptCtx, attempt }, outcome, null);
         await recordEvent(root, 'merge', { feature: feature.slug, task: ref, commit: merged.commit, executor: 'cloud' });
@@ -300,6 +316,7 @@ async function executeCloudTask(ctx) {
       await commitAttempt();
       lastCause = merged.cause;
       if (merged.cause === 'merge_conflict') {
+        reportAttempt(false);
         await recordCloudAttempt({ ...attemptCtx, attempt }, outcome, 'merge_conflict');
         await withLock(root, feature.slug, async () => {
           Object.assign(wt, await makeWorktree());
@@ -308,6 +325,7 @@ async function executeCloudTask(ctx) {
         context = 'Il merge del branch del task è entrato in conflitto con il branch della feature. Rivedi il file in conflitto.';
         continue;
       }
+      reportAttempt(false);
       await recordCloudAttempt({ ...attemptCtx, attempt }, outcome, 'integration_gate');
       context = merged.tail;
       const updated = await withLock(root, feature.slug, () => git.mergeBranch(wt.dir, config, featureBranch, `merge ${featureBranch}`));
@@ -461,7 +479,7 @@ async function applyVerdict(root, config, feature, batch, verdict, diffs, summar
 }
 
 // REQ-REV-024/025: un lotto, dal prompt del reviewer al verdetto.
-async function reviewBatch(root, config, batch, diffs, summary, holder) {
+async function reviewBatch(root, config, batch, diffs, summary, holder, reporter) {
   const feature = (await readFeatures(root)).find((item) => item.slug === batch.feature);
   if (!feature) return {};
   const dir = featureDir(root, feature.slug);
@@ -475,11 +493,22 @@ async function reviewBatch(root, config, batch, diffs, summary, holder) {
   const model = config.cloud?.models?.reviewer ?? config.cloud?.models?.developer ?? null;
   const timeoutMs = (config.cloud?.taskTimeoutSeconds ?? 1800) * 1000;
   const onChild = (child) => { holder.child = child; };
+  const refs = batch.tasks.map((task) => task.ref);
   // REQ-REV-032: in modalità interactive il lotto in corso è evidente.
-  if (interactiveEnabled()) console.log(M.reviewHeader(batch.tasks.map((task) => task.ref).join(', ')));
+  if (interactiveEnabled()) console.log(M.reviewHeader(refs.join(', ')));
+  // REQ-UX-050: la fase del lotto resta visibile su stderr.
+  reporter?.start(M.phaseReviewBatch(refs.join(', ')));
+  // REQ-UX-051: il lotto finisce con una riga permanente di esito.
+  const endBatch = (ok) => {
+    if (holder.interrupted) reporter?.finish();
+    else reporter?.finishAttempt({ ref: refs.join(', '), ok });
+  };
   const run = await runOpenCode({ config, cwd: integrationDir, model, message, timeoutMs, onChild });
   holder.child = null;
-  if (quotaHit(run.output, run.code, config)) return { quota: true };
+  // REQ-UX-051: l'esecuzione cloud è il primo passo del lotto.
+  const quota = quotaHit(run.output, run.code, config);
+  reporter?.step(M.stepCloud(Math.round(run.seconds)), !quota && !run.timedOut && run.code === 0);
+  if (quota) { reporter?.finish(); return { quota: true }; }
 
   // REQ-REV-025: le modifiche del reviewer vengono annullate e registrate.
   const status = await git.git(integrationDir, ['status', '--porcelain'], { config, allowFail: true });
@@ -499,20 +528,22 @@ async function reviewBatch(root, config, batch, diffs, summary, holder) {
       timeoutMs, onChild,
     });
     holder.child = null;
+    reporter?.step(M.stepCloud(Math.round(retry.seconds)), !retry.timedOut && retry.code === 0);
     parsed = parseVerdict(retry.output);
     if (!parsed.ok) {
-      const refs = batch.tasks.map((task) => task.ref);
+      endBatch(false);
       await recordEvent(root, 'review_parse_error', { feature: feature.slug, task: null, batch: refs });
       await notifyRun(root, config, 'review_parse_error', { ref: refs.join(',') });
       summary.parseErrors += 1;
       return {};
     }
   }
+  endBatch(true);
   await applyVerdict(root, config, feature, batch, parsed.verdict, diffs, summary);
   return {};
 }
 
-async function reviewPhase(root, config, opts, summary, holder) {
+async function reviewPhase(root, config, opts, summary, holder, reporter) {
   const { batches, diffs } = await planBatches(root, config, opts);
   let queue = batches;
   if (opts.maxTasks !== undefined) {
@@ -528,7 +559,7 @@ async function reviewPhase(root, config, opts, summary, holder) {
   summary.batches = queue.length;
   for (const batch of queue) {
     if (holder.interrupted) break;
-    const outcome = await reviewBatch(root, config, batch, diffs, summary, holder);
+    const outcome = await reviewBatch(root, config, batch, diffs, summary, holder, reporter);
     if (outcome.quota) { summary.quota = true; break; }
     summary.reviewed += batch.tasks.length;
   }
@@ -612,8 +643,10 @@ export async function reviewCommand(root, config, opts = {}) {
     try { os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
   }
 
+  // REQ-UX-050: avanzamento live su stderr, silenzioso con --json.
+  const reporter = createReporter({ stream: process.stderr, noColor: !!opts.noColor, json: !!opts.json });
   const holder = { interrupted: false, child: null };
-  const removeInterrupt = installInterrupt(holder);
+  const removeInterrupt = installInterrupt(holder, reporter);
   try {
     // Fase 1: lavoro cloud.
     if (opts.only !== 'review') {
@@ -624,7 +657,7 @@ export async function reviewCommand(root, config, opts = {}) {
         if (opts.maxTasks !== undefined && summary.cloud >= opts.maxTasks) { summary.reason = 'max_tasks'; break; }
         const task = candidates[0];
         const feature = features.find((item) => item.slug === task.feature);
-        const outcome = await executeCloudTask({ root, config, task, feature, state: holder, summary, opts });
+        const outcome = await executeCloudTask({ root, config, task, feature, state: holder, summary, opts, reporter });
         summary.cloud += 1;
         if (outcome.quota) { summary.quota = true; break; }
         if (outcome.interrupted) { summary.reason = 'interrupted'; break; }
@@ -632,9 +665,11 @@ export async function reviewCommand(root, config, opts = {}) {
     }
     // Fase 2: review. Con la quota finita il comando si ferma (REQ-ALG-110.7).
     if (!summary.quota && !holder.interrupted && opts.only !== 'cloud') {
-      await reviewPhase(root, config, opts, summary, holder);
+      await reviewPhase(root, config, opts, summary, holder, reporter);
     }
   } finally {
+    // REQ-UX-053: timer fermato e riga chiusa prima del riepilogo.
+    reporter.finish();
     removeInterrupt();
   }
 

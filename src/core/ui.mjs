@@ -93,12 +93,27 @@ export function nextStepFooter(actions = [], { noColor = false, env = process.en
   return renderNextStep(actions, { ui: createUi({ stream: process.stdout, noColor, env }), nextStep });
 }
 
-export function createReporter({ stream = process.stderr, noColor = false, json = false, env = process.env, unicode, now = Date.now } = {}) {
+// REQ-UX-051: riga permanente di esito, con la catena sintetica dei passi.
+export function attemptLine({ ref, ok = false, parts = [], retry } = {}, { ui = createUi() } = {}) {
+  const mark = ui.paint(ui.symbol(ok ? 'success' : 'failure'), ok ? 'green' : 'red');
+  const chain = parts
+    .map((part) => `${part.label} ${ui.paint(ui.symbol(part.ok ? 'success' : 'failure'), part.ok ? 'green' : 'red')}`)
+    .join(` ${ui.symbol('bullet')} `);
+  const tail = retry ? ` (${retry})` : '';
+  return `${mark} ${ref}${chain ? `  ${chain}` : ''}${tail}`;
+}
+
+// REQ-UX-050/052/053: riga di avanzamento su stderr. Con il colore la riga si
+// aggiorna sul posto con spinner e timer, senza colore sono righe normali di
+// inizio fase; con --json non viene scritto nulla.
+export function createReporter({ stream = process.stderr, noColor = false, json = false, env = process.env, unicode, now = Date.now, intervalMs = 250 } = {}) {
   const ui = createUi({ stream, noColor, json, env, unicode });
   let active = false;
   let phase = '';
   let startedAt = 0;
   let frame = 0;
+  let timer = null;
+  const steps = [];
 
   const elapsed = () => {
     const seconds = Math.max(0, Math.floor((now() - startedAt) / 1000));
@@ -106,34 +121,62 @@ export function createReporter({ stream = process.stderr, noColor = false, json 
   };
 
   const render = () => {
-    if (!active || json) return;
-    if (!ui.color) {
-      stream.write(`${phase}\n`);
-      return;
-    }
+    if (!active || json || !ui.color) return;
     const spinner = ui.unicode ? SPINNER[frame % SPINNER.length] : '-';
     frame += 1;
-    stream.write(`\r${spinner} ${phase} ${elapsed()}`);
+    stream.write(`\r${spinner} ${phase} ${elapsed()}\u001b[K`);
+  };
+
+  // REQ-UX-053: il timer dello spinner vive solo finché la riga è attiva.
+  const startTimer = () => {
+    if (!ui.color || timer) return;
+    timer = setInterval(render, intervalMs);
+    timer.unref?.();
+  };
+  const stopTimer = () => {
+    if (!timer) return;
+    clearInterval(timer);
+    timer = null;
+  };
+
+  const finish = (summary = '') => {
+    stopTimer();
+    steps.length = 0;
+    const wasActive = active;
+    active = false;
+    if (json) return;
+    if (wasActive && ui.color) stream.write('\r\u001b[2K');
+    if (summary) stream.write(`${summary}\n`);
+    else if (wasActive && ui.color) stream.write('\n');
   };
 
   return {
     start(nextPhase) {
       phase = String(nextPhase ?? '');
       startedAt = now();
+      frame = 0;
       active = true;
-      render();
+      if (json) return;
+      if (ui.color) { render(); startTimer(); return; }
+      stream.write(`${phase}\n`);
     },
     tick(nextPhase) {
       if (!active) return;
-      if (nextPhase !== undefined) phase = String(nextPhase);
-      render();
-    },
-    finish(summary = '') {
+      const changed = nextPhase !== undefined && String(nextPhase) !== phase;
+      if (changed) phase = String(nextPhase);
       if (json) return;
-      if (active && ui.color) stream.write('\r\u001b[2K');
-      if (summary) stream.write(`${summary}\n`);
-      else if (active && ui.color) stream.write('\n');
-      active = false;
+      if (ui.color) { render(); return; }
+      if (changed) stream.write(`${phase}\n`);
     },
+    // REQ-UX-051: un passo eseguito entra nella catena del tentativo.
+    step(label, ok) {
+      if (!active) return;
+      steps.push({ label: String(label), ok: Boolean(ok) });
+    },
+    // REQ-UX-051: la riga live diventa la riga permanente di esito.
+    finishAttempt({ ref, ok = false, retry } = {}) {
+      finish(attemptLine({ ref, ok, parts: steps, retry }, { ui }));
+    },
+    finish,
   };
 }

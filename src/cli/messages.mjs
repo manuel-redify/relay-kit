@@ -83,6 +83,19 @@ export const attemptHeader=(ref,attempt,executor)=>`[relay] ${ref} — tentativo
 export const gateHeader=(name)=>`[relay] gate ${name}`;
 export const reviewHeader=(refs)=>`[relay] review di ${refs}`;
 
+// --- REQ-UX-050..053: fasi dell'avanzamento live e passi dell'esito ---
+export const phasePi='Pi in esecuzione';
+export const phaseCloud='opencode in esecuzione';
+export const phaseGate=(name)=>`gate: ${name}`;
+export const phaseMerge='merge in corso';
+export const phaseIntegration='gate di integrazione';
+export const phaseReviewBatch=(refs)=>`review batch ${refs}`;
+export const stepPi=(seconds)=>`Pi ${seconds}s`;
+export const stepCloud=(seconds)=>`Cloud ${seconds}s`;
+export const stepMerge='merge';
+export const stepIntegration='integrazione';
+export const stepRetry=(attempt,max)=>`retry ${attempt}/${max}`;
+
 // --- REQ-ALG-059: causa dell'ultimo tentativo in LOG.md ---
 export const failCause=(cause)=>{
   const text=String(cause??'errore sconosciuto');

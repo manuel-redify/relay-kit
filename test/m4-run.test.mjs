@@ -657,6 +657,95 @@ test('S-11 REQ-RUN-044 REQ-SEC-002: run interrotto ripristina il task', async ()
   }
 });
 
+// REQ-UX-050/REQ-UX-052: senza TTY il reporter scrive solo righe normali di
+// fase e una riga permanente di esito, mai \r né ANSI.
+test('S-12 REQ-UX-050 REQ-UX-052: run senza TTY scrive fasi ed esito senza righe vive', async () => {
+  process.env.FAKE_SCENARIO = 'ok';
+  const { root } = await project('s12');
+  await fakePi(root);
+  const live = await startFakeServer();
+  const box = capture();
+  const writes = [];
+  const original = process.stderr.write;
+  process.stderr.write = (chunk, ...rest) => { writes.push(String(chunk)); return true; };
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Totale' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const summary = await runCommand(root, config, {});
+    assert.equal(summary.merged, 1, 'task unito al primo tentativo');
+    const text = writes.join('');
+    assert.match(text, /Pi in esecuzione/, 'REQ-UX-050: fase Pi visibile');
+    assert.match(text, /gate: test/, 'REQ-UX-050: fase gate visibile');
+    assert.match(text, /merge in corso/, 'REQ-UX-050: fase merge visibile');
+    assert.match(text, /\[ok\] cart\/001/, 'REQ-UX-051: riga permanente di esito');
+    assert.doesNotMatch(text, /\r/, 'REQ-UX-052: nessun \\r');
+    assert.doesNotMatch(text, /\x1b\[/, 'REQ-UX-052: nessun ANSI');
+    assert.doesNotMatch(text, /\d\d:\d\d/, 'REQ-UX-052: nessun timer');
+  } finally {
+    process.stderr.write = original;
+    box.restore();
+    delete process.env.FAKE_SCENARIO;
+    await live.close();
+  }
+});
+
+// REQ-UX-053: l'interruzione ferma il timer della riga live e la chiude con un
+// newline prima del messaggio di uscita.
+test('S-11b REQ-UX-053: SIGINT ferma il timer e chiude la riga live', async () => {
+  process.env.FAKE_SCENARIO = 'slow';
+  const { root, wtRoot } = await project('s11c');
+  await fakePi(root);
+  const live = await startFakeServer();
+  const baseListeners = process.listeners('SIGINT');
+  const box = capture();
+  const writes = [];
+  const original = process.stderr.write;
+  const previousExit = process.exitCode;
+  const hadNoColor = 'NO_COLOR' in process.env;
+  const noColor = process.env.NO_COLOR;
+  process.exitCode = undefined;
+  delete process.env.NO_COLOR;
+  // Finto TTY: il reporter attiva colore, riga live e timer.
+  Object.defineProperty(process.stderr, 'isTTY', { value: true, configurable: true });
+  process.stderr.write = (chunk, ...rest) => { writes.push(String(chunk)); return true; };
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Lungo' }]);
+    const config = fakeConfig(root);
+    config.local.server.baseUrl = live.baseUrl;
+    const running = runCommand(root, config, {}).catch((error) => ({ thrown: error }));
+    const marker = path.join(wtRoot, 'cart', '001', '.started');
+    const deadline = Date.now() + 30000;
+    while (!existsSync(marker) && Date.now() < deadline) await sleep(100);
+    assert.ok(existsSync(marker), 'Pi è partito');
+    const relayHandlers = process.listeners('SIGINT').filter((fn) => !baseListeners.includes(fn));
+    assert.ok(relayHandlers.length >= 1, 'handler di interrupt installato');
+    process.removeAllListeners('SIGINT');
+    for (const fn of relayHandlers) process.on('SIGINT', fn);
+    process.emit('SIGINT');
+    const outcome = await running;
+    assert.ok(!outcome.thrown, outcome.thrown?.message);
+    assert.equal(outcome.reason, 'interrupted');
+    const text = writes.join('');
+    assert.match(text, /\r/, 'REQ-UX-053: riga live attiva con colore');
+    assert.match(text, /Pi in esecuzione/, 'REQ-UX-053: fase visibile');
+    assert.match(text, /\x1b\[2K/, 'REQ-UX-053: riga pulita prima dell uscita');
+    const settled = writes.length;
+    await sleep(150);
+    assert.equal(writes.length, settled, 'REQ-UX-053: il timer non scrive più dopo finish');
+  } finally {
+    process.stderr.write = original;
+    delete process.stderr.isTTY;
+    box.restore();
+    process.exitCode = previousExit;
+    process.removeAllListeners('SIGINT');
+    for (const fn of baseListeners) process.on('SIGINT', fn);
+    await live.close();
+    delete process.env.FAKE_SCENARIO;
+    if (hadNoColor) process.env.NO_COLOR = noColor;
+  }
+});
+
 test('S-11 REQ-ALG-062/REQ-ALG-063 REQ-ERR-003: recupero del lease al prossimo avvio', async () => {
   const { root } = await project('s11b');
   await fakePi(root);

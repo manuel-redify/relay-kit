@@ -21,25 +21,27 @@ export async function runGate(name, command, { config, cwd, timeoutMs, onChild }
 
 // REQ-ALG-090: typecheck, lint, test_cmd del task; un gate con comando nullo è saltato.
 // REQ-ALG-095: ci si ferma al primo gate rosso.
-export async function taskGates(task, config, cwd, onChild) {
+export async function taskGates(task, config, cwd, onChild, reporter) {
   const gates = [
     ['typecheck', config.gates?.typecheck],
     ['lint', config.gates?.lint],
     ['test', task.test_cmd],
   ];
-  return collect(gates, config, cwd, onChild);
+  return collect(gates, config, cwd, onChild, reporter, true);
 }
 
 // REQ-ALG-091: il gate di integrazione è typecheck e test completo.
-export async function integrationGate(config, cwd, onChild) {
+// REQ-UX-051: i singoli gate di integrazione non entrano nella catena del
+// tentativo: l'esito è il passo `integrazione` registrato da mergeSequence.
+export async function integrationGate(config, cwd, onChild, reporter) {
   const gates = [
     ['typecheck', config.gates?.typecheck],
     ['test', config.gates?.test],
   ];
-  return collect(gates, config, cwd, onChild);
+  return collect(gates, config, cwd, onChild, reporter, false);
 }
 
-async function collect(gates, config, cwd, onChild) {
+async function collect(gates, config, cwd, onChild, reporter, recordSteps) {
   const logs = [];
   let failed = null;
   let timedOut = false;
@@ -47,8 +49,11 @@ async function collect(gates, config, cwd, onChild) {
     if (!command) continue;
     // REQ-RUN-047: in modalità interactive ogni gate è annunciato.
     if (interactiveEnabled()) console.log(M.gateHeader(name));
+    // REQ-UX-050: la fase del gate è visibile sulla riga di avanzamento.
+    reporter?.tick(M.phaseGate(name));
     const timeoutMs = (config.gates?.timeoutSeconds?.[name] ?? 300) * 1000;
     const gate = await runGate(name, command, { config, cwd, timeoutMs, onChild });
+    if (recordSteps) reporter?.step(name, gate.ok);
     logs.push(`## ${name}\n$ ${command}\n${gate.output}`);
     if (!gate.ok) { failed = name; timedOut = gate.timedOut; break; }
   }
