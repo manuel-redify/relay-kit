@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readdir, readFile, rm } from 'node:fs/promises';
+import fsDefault, { mkdtemp, mkdir, writeFile, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { parseFrontmatter } from '../src/core/frontmatter.mjs';
@@ -76,4 +76,40 @@ test('REQ-VAL-002: Obiettivo di 300 caratteri non è un avviso', async () => {
   const body = `## Obiettivo\n\n${'x'.repeat(300)}\n\n## Contesto\n\nC.\n\n## Accettazione\n\nA.\n\n## Fuori scope\n\nF.\n`;
   const issues = await validate(await sectionFixture(body), DEFAULTS);
   assert.equal(issues.filter((issue) => issue.message.includes('300')).length, 0);
+});
+// REQ-FMT-005: su Windows il temporaneo può restare bloccato un istante
+// (antivirus): il rename riprova sui codici di errore transitori.
+test('REQ-FMT-005: writeAtomic riprova il rename su EPERM transitorio', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'relay-atomic-'));
+  const file = path.join(dir, 'file.md');
+  const rename = fsDefault.rename;
+  let attempts = 0;
+  t.mock.method(fsDefault, 'rename', async (from, to) => {
+    attempts += 1;
+    if (attempts === 1) throw Object.assign(new Error('file bloccato'), { code: 'EPERM' });
+    return rename(from, to);
+  });
+  try {
+    await writeAtomic(file, 'contenuto');
+    assert.equal(attempts, 2, 'REQ-FMT-005: secondo tentativo dopo EPERM');
+    assert.equal(await readFile(file, 'utf8'), 'contenuto');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+test('REQ-FMT-005: writeAtomic ripulisce il temporaneo dopo il fallimento definitivo', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'relay-atomic-'));
+  const file = path.join(dir, 'file.md');
+  let attempts = 0;
+  t.mock.method(fsDefault, 'rename', async () => {
+    attempts += 1;
+    throw Object.assign(new Error('bloccato per sempre'), { code: 'EPERM' });
+  });
+  try {
+    await assert.rejects(writeAtomic(file, 'contenuto'), { code: 'EPERM' });
+    assert.equal(attempts, 3, 'REQ-FMT-005: tre tentativi su errore transitorio');
+    assert.deepEqual(await readdir(dir), [], 'REQ-FMT-005: nessun .tmp orfano');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

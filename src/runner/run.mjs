@@ -323,8 +323,8 @@ async function executeTask(ctx) {
     await replaceField(taskFile, 'attempts', counted);
   });
   const interrupted = async () => {
-    // REQ-UX-053: la riga live si chiude prima del messaggio di uscita.
-    reporter?.finish();
+    // REQ-UX-051/053: la riga live si chiude e resta la riga di esito "interrotto".
+    reporter?.finishAttempt({ ref, ok: false, note: M.attemptInterrupted });
     await restore(from);
     await appendLog(path.join(dir, 'LOG.md'), ref, 'interrupted', 'Ciclo interrotto dall\'utente');
     return { interrupted: true };

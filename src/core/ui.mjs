@@ -94,12 +94,12 @@ export function nextStepFooter(actions = [], { noColor = false, env = process.en
 }
 
 // REQ-UX-051: riga permanente di esito, con la catena sintetica dei passi.
-export function attemptLine({ ref, ok = false, parts = [], retry } = {}, { ui = createUi() } = {}) {
+export function attemptLine({ ref, ok = false, parts = [], retry, note } = {}, { ui = createUi() } = {}) {
   const mark = ui.paint(ui.symbol(ok ? 'success' : 'failure'), ok ? 'green' : 'red');
   const chain = parts
     .map((part) => `${part.label} ${ui.paint(ui.symbol(part.ok ? 'success' : 'failure'), part.ok ? 'green' : 'red')}`)
     .join(` ${ui.symbol('bullet')} `);
-  const tail = retry ? ` (${retry})` : '';
+  const tail = [retry ? ` (${retry})` : '', note ? ` (${note})` : ''].join('');
   return `${mark} ${ref}${chain ? `  ${chain}` : ''}${tail}`;
 }
 
@@ -174,8 +174,8 @@ export function createReporter({ stream = process.stderr, noColor = false, json 
       steps.push({ label: String(label), ok: Boolean(ok) });
     },
     // REQ-UX-051: la riga live diventa la riga permanente di esito.
-    finishAttempt({ ref, ok = false, retry } = {}) {
-      finish(attemptLine({ ref, ok, parts: steps, retry }, { ui }));
+    finishAttempt({ ref, ok = false, retry, note } = {}) {
+      finish(attemptLine({ ref, ok, parts: steps, retry, note }, { ui }));
     },
     finish,
   };

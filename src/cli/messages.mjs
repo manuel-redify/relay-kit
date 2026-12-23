@@ -95,6 +95,8 @@ export const stepCloud=(seconds)=>`Cloud ${seconds}s`;
 export const stepMerge='merge';
 export const stepIntegration='integrazione';
 export const stepRetry=(attempt,max)=>`retry ${attempt}/${max}`;
+// REQ-UX-051: nota della riga di esito quando il tentativo è interrotto.
+export const attemptInterrupted='interrotto';
 
 // --- REQ-ALG-059: causa dell'ultimo tentativo in LOG.md ---
 export const failCause=(cause)=>{
@@ -373,8 +375,8 @@ export const initGates=(gates)=>{
   return ['Gate rilevati:',...(rows.length?rows.map(([name,value])=>`- ${name}: ${value}`):['- nessuno'])].join('\n');
 };
 export const initNoAgents='AVVISO: AGENTS.md non esiste: crealo e traccialo in git (relay non lo crea).';
-export const initNext='Prossimo passo: relay plan-prd <file>';
-export const initSummary=(value)=>[initCreated(value.created),initManager(value.manager),initGates(value.gates),value.agentsMd?null:initNoAgents,initNext].filter(Boolean).join('\n');
+// REQ-UX-031: il comando successivo dopo init è il footer standard (router).
+export const initSummary=(value)=>[initCreated(value.created),initManager(value.manager),initGates(value.gates),value.agentsMd?null:initNoAgents].filter(Boolean).join('\n');
 
 // --- M8: approve (REQ-APP-001..007) ---
 export const featureNotFound=(slug)=>`Feature non trovata: ${slug}`;

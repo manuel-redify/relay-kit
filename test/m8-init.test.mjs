@@ -219,7 +219,7 @@ test('REQ-INIT-009: stampa ciò che ha creato, i gate e il comando successivo', 
   assert.ok(text.includes('- .relay/config.json'), 'REQ-INIT-009: file creati elencati');
   assert.match(text, /Gestore di pacchetti: npm/, 'REQ-INIT-009: gestore rilevato');
   assert.match(text, /test: npm run test/, 'REQ-INIT-009: gate rilevati');
-  assert.match(text, /Prossimo passo: relay plan-prd <file>/, 'REQ-INIT-009: comando successivo');
+  assert.match(text, /Prossimo passo (?:→|->) relay plan-prd <file>/, 'REQ-INIT-009: comando successivo');
   const json = await runMain(['init', '--root', root, '--json']);
   const value = JSON.parse(json.out.join('\n'), 'REQ-INIT-009: --json produce JSON');
   assert.ok(Array.isArray(value.created) && value.next, 'REQ-INIT-009: stesse informazioni in JSON');
@@ -231,7 +231,8 @@ test('REQ-UX-032: init chiude con il footer del comando successivo', async () =>
   const result = await runMain(['init', '--root', root]);
   assert.equal(result.error, null, 'REQ-UX-032: init completato');
   const lines = result.out.join('\n').trim().split(/\r?\n/);
-  assert.match(lines[lines.length - 1], /^Prossimo passo: relay plan-prd <file>$/, 'REQ-UX-032: footer in fondo con il comando esatto');
+  assert.equal(lines[lines.length - 2], '---', 'REQ-UX-031: separatore sopra il prossimo passo');
+  assert.match(lines[lines.length - 1], /^Prossimo passo (?:→|->) relay plan-prd <file>$/, 'REQ-UX-032: footer in fondo con il comando esatto');
   const json = await runMain(['init', '--root', root, '--json']);
   assert.doesNotMatch(json.out.join('\n'), /Prossimo passo/, 'REQ-UX-032: nessun footer con --json');
 });

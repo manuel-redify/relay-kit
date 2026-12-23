@@ -89,7 +89,7 @@ const solo=cmd===undefined;
 const detected=solo?findRelayRoot(process.cwd(),opts.root):null;
 if(solo&&!detected){console.log(M.quickStart);return;}
 const root=cmd==='init'?path.resolve(opts.root||process.cwd()):(solo?detected:findRoot(process.cwd(),opts.root));
-if(solo)cmd='status';if(cmd==='init'){const value=await init(root);if(opts.json)output(value,true);else console.log(M.initSummary(value));return;}const {config,warnings}=await loadConfig(root);if(warnings.length&&!opts.json)warnings.forEach(x=>console.error(M.warning(x)));
+if(solo)cmd='status';if(cmd==='init'){const value=await init(root);if(opts.json)output(value,true);else{console.log(M.initSummary(value));const footer=nextStepFooter([{command:value.next}],{noColor:!!opts['no-color'],nextStep:M.nextStepLabel});if(footer)console.log(footer);}return;}const {config,warnings}=await loadConfig(root);if(warnings.length&&!opts.json)warnings.forEach(x=>console.error(M.warning(x)));
 if(cmd==='schema'){output(schema(arg||'config',!!opts.json),opts.json);return;}
 if(cmd==='map'){await mapCommand(root,config,arg,rest,opts);return;}
 if(cmd==='plan-prd'||cmd==='plan'){await planCommand(root,config,cmd,arg,rest,opts);return;}

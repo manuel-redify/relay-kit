@@ -1081,3 +1081,45 @@ test('REQ-REV-030: interruzione durante il passaggio cloud esce con 130', async 
     clearOc();
   }
 });
+
+test('REQ-REV-030 REQ-UX-051: il passaggio cloud interrotto lascia la riga di esito', async () => {
+  const { root } = await project('rev030line');
+  ocEnv(root, 'slow-oc');
+  await fakeOpencode(root);
+  await fakePi(root);
+  const baseListeners = process.listeners('SIGINT');
+  const writes = [];
+  const originalWrite = process.stderr.write;
+  const previousExit = process.exitCode;
+  process.exitCode = undefined;
+  try {
+    await feature(root, 'cart', [{ file: '001.md', id: 1, title: 'Lungo', executor: 'cloud', files: ['ok.txt'] }]);
+    const config = fakeConfig(root);
+    process.stderr.write = (chunk) => { writes.push(String(chunk)); return true; };
+    const running = reviewCommand(root, config, {}).catch((error) => ({ thrown: error }));
+    const deadline = Date.now() + 30000;
+    let started = false;
+    while (Date.now() < deadline && !started) {
+      const relay = process.listeners('SIGINT').filter((fn) => !baseListeners.includes(fn));
+      const entries = await ocLog(root);
+      started = relay.length >= 1 && entries.some((entry) => entry.mode === 'developer');
+      if (!started) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(started, 'REQ-REV-030: il passaggio cloud è partito e il handler è installato');
+    const relay = process.listeners('SIGINT').filter((fn) => !baseListeners.includes(fn));
+    process.removeAllListeners('SIGINT');
+    for (const fn of relay) process.on('SIGINT', fn);
+    process.emit('SIGINT');
+    const outcome = await running;
+    assert.ok(!outcome.thrown, outcome.thrown?.message);
+    assert.equal(outcome.reason, 'interrupted', 'REQ-REV-030: passaggio interrotto');
+    const text = writes.join('');
+    assert.match(text, /cart\/001 \(interrotto\)/, 'REQ-UX-051: riga permanente di esito con la nota interrotto');
+  } finally {
+    process.stderr.write = originalWrite;
+    process.exitCode = previousExit;
+    process.removeAllListeners('SIGINT');
+    for (const fn of baseListeners) process.on('SIGINT', fn);
+    clearOc();
+  }
+});

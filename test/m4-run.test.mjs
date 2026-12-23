@@ -691,8 +691,8 @@ test('S-12 REQ-UX-050 REQ-UX-052: run senza TTY scrive fasi ed esito senza righe
 });
 
 // REQ-UX-053: l'interruzione ferma il timer della riga live e la chiude con un
-// newline prima del messaggio di uscita.
-test('S-11b REQ-UX-053: SIGINT ferma il timer e chiude la riga live', async () => {
+// newline prima del messaggio di uscita. REQ-UX-051: resta la riga di esito.
+test('S-11b REQ-UX-051 REQ-UX-053: SIGINT ferma il timer, chiude la riga live e lascia l esito interrotto', async () => {
   process.env.FAKE_SCENARIO = 'slow';
   const { root, wtRoot } = await project('s11c');
   await fakePi(root);
@@ -730,6 +730,7 @@ test('S-11b REQ-UX-053: SIGINT ferma il timer e chiude la riga live', async () =
     assert.match(text, /\r/, 'REQ-UX-053: riga live attiva con colore');
     assert.match(text, /Pi in esecuzione/, 'REQ-UX-053: fase visibile');
     assert.match(text, /\x1b\[2K/, 'REQ-UX-053: riga pulita prima dell uscita');
+    assert.match(text, /cart\/001 \(interrotto\)/, 'REQ-UX-051: riga di esito permanente con la nota interrotto');
     const settled = writes.length;
     await sleep(150);
     assert.equal(writes.length, settled, 'REQ-UX-053: il timer non scrive più dopo finish');
